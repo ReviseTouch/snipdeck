@@ -158,6 +158,26 @@ pub fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [u8; 3] {
     ]
 }
 
+/// RGB → HSV (h 0..360, s/v 0..1), the inverse of [`hsv_to_rgb`]. A grey has
+/// no hue of its own and reports 0.
+pub fn rgb_to_hsv(rgb: [u8; 3]) -> (f32, f32, f32) {
+    let [r, g, b] = rgb.map(|c| c as f32 / 255.0);
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let d = max - min;
+    let h = if d <= f32::EPSILON {
+        0.0
+    } else if max == r {
+        60.0 * ((g - b) / d).rem_euclid(6.0)
+    } else if max == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    let s = if max <= f32::EPSILON { 0.0 } else { d / max };
+    (h, s, max)
+}
+
 /// Generate the HSV colour-wheel texture (hue around, saturation outward, full
 /// value). Transparent outside the disc, with a 1.5px anti-aliased edge.
 pub fn make_color_wheel(tex: u32) -> slint::Image {

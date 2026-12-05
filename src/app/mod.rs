@@ -840,8 +840,6 @@ impl AppState {
             let _ = self.settings.save();
         }
 
-        // Blink the editor's size-preview indicator while a slider is dragged.
-        self.annotate.pulse_tick();
         // Apply a finished annotation (the editor's Save) back onto the snip.
         if let Some((id, img)) = self.annotate.take_result() {
             self.apply_annotation(id, img, window);

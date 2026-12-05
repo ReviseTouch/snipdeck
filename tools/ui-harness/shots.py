@@ -147,9 +147,10 @@ def scene_floating(lang, theme, out):
 
 
 # The annotation editor at SCALE 2 with the 640x400 checklist: tool pills
-# along y=68, and the canvas measured from a shot (x 24-952, y 113-692).
-ANNO_TOOLS = {"highlighter": 379, "rect": 422, "arrow": 551, "text": 594}
-ANNO_CANVAS = (24, 113, 928 / 640)  # left, top, window px per checklist px
+# along y=68, and the canvas measured from a shot (x 24-1304, y 113-913). The
+# checklist fits the 1920x1200 monitor at its own size.
+ANNO_TOOLS = {"highlighter": 547, "rect": 591, "arrow": 720, "text": 763}
+ANNO_CANVAS = (24, 113, 1280 / 640)  # left, top, window px per checklist px
 
 
 def on_canvas(x, y):

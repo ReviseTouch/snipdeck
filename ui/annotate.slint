@@ -6,10 +6,19 @@
 // maths live in Rust (`annotate.rs`); the UI reports gestures and reflects the
 // shape list, the live "draft" shape, and the resolved styling.
 //
+// The editor is dark whatever the desktop is: the snip is the only bright
+// thing in it. Its colours are the main window's dark tokens (`Theme.dark` is
+// left at its default here), so the two windows are one family — the same
+// warm neutrals, the same one accent.
+//
 // Tool codes (int), shared with `annotate.rs`:
 //   0 pen · 1 highlighter · 2 rectangle · 3 ellipse · 4 line · 5 arrow · 6 text
+//
+// Keys: Esc cancel (or put the text box away) · Ctrl+Z undo · Ctrl+Shift+Z /
+// Ctrl+Y redo · Ctrl+S save · Ctrl + / − / 0 and Ctrl + wheel zoom.
 
 import { Glyph } from "icons.slint";
+import { Theme } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 
 // One fully-resolved annotation primitive for display. Vector shapes carry SVG
@@ -34,6 +43,8 @@ component ToolBtn inherits Rectangle {
     in property <string> icon;
     in property <string> glyph-text;
     in property <bool> active;
+    // Off: dimmed, and deaf to the pointer (undo with nothing to undo).
+    in property <bool> enabled: true;
     callback clicked();
     width: 40px;
     background: transparent;
@@ -43,18 +54,18 @@ component ToolBtn inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         border-radius: 18px;
-        background: root.active ? #4b4b4f : (ta.pressed ? #3d3d40 : (ta.has-hover ? #2f2f31 : transparent));
+        background: root.active ? Theme.selected : (ta.pressed ? Theme.fill : (ta.has-hover ? Theme.hover : transparent));
         animate background { duration: 80ms; }
         if root.icon != "" : Glyph {
             name: root.icon;
-            paint: root.active ? #ffffff : #d8d6d2;
+            paint: !root.enabled ? Theme.ink-4 : (root.active ? Theme.ink-1 : Theme.ink-2);
             size: 19px;
             weight: 1.7px;
             x: (parent.width - self.width) / 2;
         }
         if root.glyph-text != "" : Text {
             text: root.glyph-text;
-            color: root.active ? #ffffff : #d8d6d2;
+            color: root.active ? Theme.ink-1 : Theme.ink-2;
             font-size: 19px;
             font-weight: 800;
             horizontal-alignment: center;
@@ -64,6 +75,7 @@ component ToolBtn inherits Rectangle {
         }
     }
     ta := TouchArea {
+        enabled: root.enabled;
         clicked => { root.clicked(); }
     }
 }
@@ -111,26 +123,29 @@ component Slider inherits Rectangle {
         height: 4px;
         y: (parent.height - self.height) / 2;
         border-radius: 2px;
-        background: #57575a;
+        background: Theme.line-2;
         Rectangle {
             x: 0;
             width: parent.width * max(0, min(1, root.frac));
             height: parent.height;
             border-radius: 2px;
-            background: #0a84ff;
+            background: Theme.accent;
         }
     }
     Rectangle {
         width: root.knob;
         height: root.knob;
         border-radius: root.knob / 2;
-        background: #ffffff;
+        background: Theme.ink-1;
         y: (parent.height - self.height) / 2;
         x: max(0, min(1, root.frac)) * (parent.width - root.knob);
     }
     ta := TouchArea {
+        // The knob's centre travels from half a knob in to half a knob short
+        // of the end; measured the same way, it lands under the pointer.
         property <float> val-at-pointer: root.minimum
-            + max(0, min(1, self.mouse-x / parent.width)) * (root.maximum - root.minimum);
+            + max(0, min(1, (self.mouse-x - root.knob / 2) / max(1px, parent.width - root.knob)))
+                * (root.maximum - root.minimum);
         pointer-event(ev) => {
             if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) {
                 root.changed(self.val-at-pointer);
@@ -159,14 +174,14 @@ component TextButton inherits Rectangle {
         y: (parent.height - self.height) / 2;
         border-radius: 17px;
         background: root.danger
-            ? (ta.pressed ? #9e2b2b : (ta.has-hover ? #c93c3c : #b33434))
+            ? (ta.has-hover && !ta.pressed ? Theme.danger-fill-hover : Theme.danger-fill)
             : ta.pressed
-                ? (root.accent ? #0a6fe0 : #48484a)
-                : (root.accent ? (ta.has-hover ? #2a93ff : #0a84ff) : (ta.has-hover ? #38383a : transparent));
+                ? (root.accent ? Theme.accent-pressed : Theme.fill)
+                : (root.accent ? (ta.has-hover ? Theme.accent-hover : Theme.accent) : (ta.has-hover ? Theme.hover : transparent));
         animate background { duration: 80ms; }
         label-text := Text {
             text: root.label;
-            color: root.accent || root.danger ? #ffffff : #e8e6e2;
+            color: root.danger ? Theme.on-danger : (root.accent ? Theme.on-accent : Theme.ink-1);
             font-size: 14px;
             font-weight: 600;
             horizontal-alignment: center;
@@ -183,7 +198,7 @@ component TextButton inherits Rectangle {
 // A vertically-centred text label that fills its layout cell.
 component Lbl inherits Rectangle {
     in property <string> text;
-    in property <color> tone: #cfcfd2;
+    in property <color> tone: Theme.ink-2;
     background: transparent;
     Text {
         text: root.text;
@@ -204,7 +219,22 @@ component VDiv inherits Rectangle {
         width: 1px;
         height: 24px;
         y: (parent.height - self.height) / 2;
-        background: #4a4a4d;
+        background: Theme.line-2;
+    }
+}
+
+// A preset colour in the colour panel.
+component Swatch inherits Rectangle {
+    in property <color> tint;
+    callback picked(color);
+    width: 18px;
+    height: 18px;
+    border-radius: 9px;
+    background: root.tint;
+    border-width: ta.has-hover ? 2px : 1px;
+    border-color: ta.has-hover ? #ffffff : #ffffff66;
+    ta := TouchArea {
+        clicked => { root.picked(root.tint); }
     }
 }
 
@@ -218,7 +248,7 @@ export component AnnotateWindow inherits Window {
     in property <length> start-h: 0px;
     preferred-width: start-w;
     preferred-height: start-h;
-    background: #0d0d0f;
+    background: Theme.ground;
     icon: @image-url("../assets/preview_256.png");
     // The snip windows are always-on-top; the editor must sit above them (and
     // get focus) so it isn't hidden behind the very snip being annotated.
@@ -240,11 +270,11 @@ export component AnnotateWindow inherits Window {
 
     // --- Toolbar state (Rust owns it; UI reflects it) ---
     in property <int> tool;
-    in property <length> stroke-display;     // current stroke width (display px)
+    in property <length> stroke-display;     // current tool's size (display px at fit zoom)
+    in property <float> view-zoom: 1.0;      // on-screen magnification over the fit zoom
     in property <float> opacity-pct;         // current opacity, 10..100
     in property <float> fill-opacity;        // 0..1, mirrors opacity-pct
     in property <brush> current-color;       // active colour at full alpha
-    in property <float> preview-opacity: 1.0; // pulses (Rust) for the size preview
 
     // --- Zoom ---
     in property <string> zoom-label: "100%";
@@ -257,7 +287,7 @@ export component AnnotateWindow inherits Window {
     property <bool> show-wheel: false;
 
     // --- Text editing ---
-    in property <bool> editing-text;
+    in-out property <bool> editing-text;
     in property <length> text-x;
     in property <length> text-y;
     in property <length> text-disp-size;
@@ -271,14 +301,15 @@ export component AnnotateWindow inherits Window {
     in-out property <bool> confirm-discard: false;
     property <bool> has-changes: root.shapes.length > 0 || (root.editing-text && root.pending-text != "");
 
-    // True while a size/opacity slider is dragged → blink the size preview.
-    out property <bool> size-previewing: width-slider.pressed || opacity-slider.pressed;
+    // True while a size/opacity slider is dragged → show the size preview.
+    property <bool> size-previewing: width-slider.pressed || opacity-slider.pressed;
 
     // --- Outputs (UI → Rust) ---
     callback set-tool(int);
     callback set-width-px(float);
     callback set-opacity(float);
     callback pick-wheel(float, float, float); // pointer x, y, wheel size (px)
+    callback pick-color(color);               // a preset swatch
     callback set-brightness(float);           // 0..100
     callback zoom-in();
     callback zoom-out();
@@ -304,10 +335,44 @@ export component AnnotateWindow inherits Window {
         }
     }
 
+    // Save, with whatever is still in the text box.
+    function request-save() {
+        if (root.editing-text && root.pending-text != "") {
+            root.commit-text(root.pending-text);
+            root.pending-text = "";
+        }
+        root.save();
+    }
+
+    // Zoom in (1), out (-1) or back to the fit (0), keeping what is in the
+    // middle of the view in the middle: it used to jump to the top-left corner.
+    function zoom-view(dir: int) {
+        let fx = (sv.visible-width / 2 - sv.viewport-x) / sv.viewport-width;
+        let fy = (sv.visible-height / 2 - sv.viewport-y) / sv.viewport-height;
+        if (dir > 0) {
+            root.zoom-in();
+        } else if (dir < 0) {
+            root.zoom-out();
+        } else {
+            root.zoom-reset();
+        }
+        sv.viewport-x = min(0px, max(sv.visible-width - sv.viewport-width,
+                                     sv.visible-width / 2 - fx * sv.viewport-width));
+        sv.viewport-y = min(0px, max(sv.visible-height - sv.viewport-height,
+                                     sv.visible-height / 2 - fy * sv.viewport-height));
+    }
+
     forward-focus: key-catcher;
+    // The text box takes the keyboard focus with it when it goes; without it
+    // back here Esc and Ctrl+Z were dead after the first text.
+    changed editing-text => {
+        if (!root.editing-text) {
+            key-catcher.focus();
+        }
+    }
 
     Rectangle {
-        background: #0d0d0f;
+        background: Theme.ground;
 
         VerticalLayout {
             // ===== Top pill: undo · tools · redo · colour =====
@@ -319,9 +384,11 @@ export component AnnotateWindow inherits Window {
                         height: 48px;
                         y: (parent.height - self.height) / 2;
                         border-radius: 24px;
-                        background: #1e1e20f2;
+                        background: Theme.raised;
+                        border-width: 1px;
+                        border-color: Theme.line-2;
                         drop-shadow-blur: 18px;
-                        drop-shadow-color: #00000088;
+                        drop-shadow-color: Theme.shadow-pop;
                         drop-shadow-offset-y: 5px;
                         HorizontalLayout {
                             padding-left: 8px;
@@ -329,7 +396,9 @@ export component AnnotateWindow inherits Window {
                             spacing: 3px;
                             alignment: center;
 
-                            ToolBtn { icon: "undo"; clicked => { root.undo(); } }
+                            ToolBtn { icon: "undo"; enabled: root.can-undo; clicked => { root.undo(); } }
+                            ToolBtn { icon: "redo"; enabled: root.can-redo; clicked => { root.redo(); } }
+                            ToolBtn { icon: "trash"; enabled: root.shapes.length > 0; clicked => { root.clear-all(); } }
                             VDiv {}
                             ToolBtn { icon: "pencil"; active: root.tool == 0; clicked => { root.set-tool(0); } }
                             ToolBtn { icon: "highlighter"; active: root.tool == 1; clicked => { root.set-tool(1); } }
@@ -339,12 +408,41 @@ export component AnnotateWindow inherits Window {
                             ToolBtn { icon: "arrow-ur"; active: root.tool == 5; clicked => { root.set-tool(5); } }
                             ToolBtn { glyph-text: "A"; active: root.tool == 6; clicked => { root.set-tool(6); } }
                             VDiv {}
-                            ToolBtn { icon: "redo"; clicked => { root.redo(); } }
                             ColorChip {
                                 tint: root.current-color;
                                 open: root.show-wheel;
                                 clicked => { root.show-wheel = !root.show-wheel; }
                             }
+                            VDiv {}
+                            // Zoom. It used to float over the image's corner,
+                            // where nothing could be drawn under it. The
+                            // percentage goes back to the fit zoom.
+                            ToolBtn { icon: "minus"; clicked => { root.zoom-view(-1); } }
+                            Rectangle {
+                                min-width: 52px;
+                                Rectangle {
+                                    width: 100%;
+                                    height: 26px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 8px;
+                                    background: fit-ta.pressed ? Theme.fill : (fit-ta.has-hover ? Theme.hover : transparent);
+                                    animate background { duration: 80ms; }
+                                    Text {
+                                        text: root.zoom-label;
+                                        color: Theme.ink-1;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                        width: 100%;
+                                        height: 100%;
+                                    }
+                                }
+                                fit-ta := TouchArea {
+                                    clicked => { root.zoom-view(0); }
+                                }
+                            }
+                            ToolBtn { icon: "plus"; clicked => { root.zoom-view(1); } }
                         }
                     }
                 }
@@ -352,7 +450,7 @@ export component AnnotateWindow inherits Window {
 
             // ===== Canvas (scrollable so zoom-in can pan) =====
             Rectangle {
-                background: #0d0d0f;
+                background: Theme.ground;
                 horizontal-stretch: 1;
                 vertical-stretch: 1;
 
@@ -417,18 +515,37 @@ export component AnnotateWindow inherits Window {
                         fill: root.draft-fill;
                     }
 
-                    // Blinking brush-size preview, centred on the image.
+                    // Size preview while a slider is dragged: the stroke (or
+                    // the letter height) as it will be drawn at this zoom, in
+                    // the middle of what is in view. The ring around it is
+                    // dark and light, to show on any image.
                     Rectangle {
                         visible: root.size-previewing;
-                        width: max(3px, root.stroke-display);
-                        height: max(3px, root.stroke-display);
+                        width: max(3px, root.stroke-display * root.view-zoom) + 4px;
+                        height: self.width;
                         border-radius: self.width / 2;
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        background: root.current-color;
-                        opacity: root.preview-opacity * root.fill-opacity;
+                        x: -sv.viewport-x + (sv.visible-width - self.width) / 2 - canvas.x;
+                        y: -sv.viewport-y + (sv.visible-height - self.height) / 2 - canvas.y;
                         border-width: 1px;
-                        border-color: #ffffffcc;
+                        border-color: #000000aa;
+                        Rectangle {
+                            x: 1px;
+                            y: 1px;
+                            width: parent.width - 2px;
+                            height: parent.height - 2px;
+                            border-radius: self.width / 2;
+                            border-width: 1px;
+                            border-color: #ffffffdd;
+                        }
+                        Rectangle {
+                            x: 2px;
+                            y: 2px;
+                            width: parent.width - 4px;
+                            height: parent.height - 4px;
+                            border-radius: self.width / 2;
+                            background: root.current-color;
+                            opacity: root.fill-opacity;
+                        }
                     }
 
                     ta := TouchArea {
@@ -436,7 +553,12 @@ export component AnnotateWindow inherits Window {
                         pointer-event(ev) => {
                             if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) {
                                 root.show-wheel = false;
-                                if (root.tool == 6) {
+                                if (root.tool == 6 && root.editing-text && root.pending-text != "") {
+                                    // A click away from the text box sets the
+                                    // text down; the next one starts another.
+                                    root.commit-text(root.pending-text);
+                                    root.pending-text = "";
+                                } else if (root.tool == 6) {
                                     root.place-text((self.mouse-x / 1px) / root.disp-scale,
                                                     (self.mouse-y / 1px) / root.disp-scale);
                                 } else {
@@ -457,24 +579,47 @@ export component AnnotateWindow inherits Window {
                                                (self.mouse-y / 1px) / root.disp-scale);
                             }
                         }
+                        // Ctrl + wheel zooms; the wheel alone scrolls.
+                        scroll-event(ev) => {
+                            if (!ev.modifiers.control || ev.delta-y == 0) {
+                                return reject;
+                            }
+                            root.zoom-view(ev.delta-y > 0 ? 1 : -1);
+                            return accept;
+                        }
                     }
 
-                    if root.editing-text : TextInput {
+                    if root.editing-text : FocusScope {
                         x: root.text-x;
                         y: root.text-y;
                         width: max(60px, root.canvas-w - self.x - 6px);
-                        color: root.text-color;
-                        font-size: root.text-disp-size;
-                        font-weight: 700;
-                        single-line: true;
-                        wrap: no-wrap;
-                        init => {
-                            self.text = "";
-                            root.pending-text = "";
-                            self.focus();
+                        height: text-box.preferred-height;
+                        // Keys the text box does not take come up here. Esc
+                        // puts the text box away; it did nothing at all.
+                        key-pressed(e) => {
+                            if (e.text == Key.Escape) {
+                                root.pending-text = "";
+                                root.editing-text = false;
+                                return accept;
+                            }
+                            return reject;
                         }
-                        edited => { root.pending-text = self.text; }
-                        accepted => { root.commit-text(self.text); root.pending-text = ""; }
+                        text-box := TextInput {
+                            width: 100%;
+                            height: 100%;
+                            color: root.text-color;
+                            font-size: root.text-disp-size;
+                            font-weight: 700;
+                            single-line: true;
+                            wrap: no-wrap;
+                            init => {
+                                self.text = "";
+                                root.pending-text = "";
+                                self.focus();
+                            }
+                            edited => { root.pending-text = self.text; }
+                            accepted => { root.commit-text(self.text); root.pending-text = ""; }
+                        }
                     }
                         }
                     }
@@ -490,9 +635,11 @@ export component AnnotateWindow inherits Window {
                         height: 48px;
                         y: (parent.height - self.height) / 2;
                         border-radius: 24px;
-                        background: #1e1e20f2;
+                        background: Theme.raised;
+                        border-width: 1px;
+                        border-color: Theme.line-2;
                         drop-shadow-blur: 18px;
-                        drop-shadow-color: #00000088;
+                        drop-shadow-color: Theme.shadow-pop;
                         drop-shadow-offset-y: 5px;
                         HorizontalLayout {
                             padding-left: 8px;
@@ -502,17 +649,18 @@ export component AnnotateWindow inherits Window {
 
                             TextButton { label: @tr("Cancel"); clicked => { root.request-cancel(); } }
                             VDiv {}
-                            Glyph { name: "pencil"; paint: #98989a; size: 16px; }
+                            Glyph { name: "pencil"; paint: Theme.ink-3; size: 16px; }
                             width-slider := Slider {
                                 width: 150px;
-                                minimum: 1;
-                                maximum: 64;
+                                // `size_bounds` in annotate.rs.
+                                minimum: root.tool == 6 ? 10 : 1;
+                                maximum: root.tool == 6 ? 96 : 64;
                                 value: root.stroke-display / 1px;
                                 changed(v) => { root.set-width-px(v); }
                             }
                             Lbl { min-width: 44px; text: round(root.stroke-display / 1px) + "px"; }
                             VDiv {}
-                            Lbl { text: @tr("Opacity"); tone: #98989a; }
+                            Lbl { text: @tr("Opacity"); tone: Theme.ink-3; }
                             opacity-slider := Slider {
                                 width: 130px;
                                 minimum: 10;
@@ -525,13 +673,7 @@ export component AnnotateWindow inherits Window {
                             TextButton {
                                 label: @tr("Save");
                                 accent: true;
-                                clicked => {
-                                    if (root.editing-text && root.pending-text != "") {
-                                        root.commit-text(root.pending-text);
-                                        root.pending-text = "";
-                                    }
-                                    root.save();
-                                }
+                                clicked => { root.request-save(); }
                             }
                         }
                     }
@@ -542,13 +684,15 @@ export component AnnotateWindow inherits Window {
         // ===== Colour-wheel panel (floats under the top pill) =====
         if root.show-wheel : Rectangle {
             width: 196px;
-            height: 248px;
+            height: 278px;
             x: (parent.width - self.width) / 2;
             y: 62px;
             border-radius: 16px;
-            background: #1e1e20f7;
+            background: Theme.raised;
+            border-width: 1px;
+            border-color: Theme.island;
             drop-shadow-blur: 22px;
-            drop-shadow-color: #000000aa;
+            drop-shadow-color: Theme.shadow-pop;
             drop-shadow-offset-y: 6px;
 
             VerticalLayout {
@@ -589,8 +733,17 @@ export component AnnotateWindow inherits Window {
                 }
 
                 HorizontalLayout {
+                    height: 18px;
+                    alignment: space-between;
+                    for preset in [#ff3b30, #ff9500, #ffcc00, #34c759, #0a84ff, #af52de, #ffffff, #000000] : Swatch {
+                        tint: preset;
+                        picked(c) => { root.pick-color(c); }
+                    }
+                }
+
+                HorizontalLayout {
                     spacing: 8px;
-                    Glyph { name: "sun"; paint: #98989a; size: 16px; }
+                    Glyph { name: "sun"; paint: Theme.ink-3; size: 16px; }
                     Slider {
                         horizontal-stretch: 1;
                         minimum: 0;
@@ -599,52 +752,6 @@ export component AnnotateWindow inherits Window {
                         changed(v) => { root.set-brightness(v); }
                     }
                 }
-            }
-        }
-
-        // ===== Zoom control (floats bottom-right, above the bottom pill so it
-        // never overlaps the top/bottom pills). Tap the % to fit. =====
-        Rectangle {
-            x: parent.width - self.width - 14px;
-            y: parent.height - 66px - self.height - 12px;
-            width: 150px;
-            height: 40px;
-            border-radius: 20px;
-            background: #1e1e20f2;
-            drop-shadow-blur: 18px;
-            drop-shadow-color: #00000088;
-            drop-shadow-offset-y: 5px;
-            HorizontalLayout {
-                padding-left: 4px;
-                padding-right: 4px;
-                spacing: 2px;
-                alignment: center;
-                ToolBtn { icon: "minus"; clicked => { root.zoom-out(); } }
-                Rectangle {
-                    min-width: 58px;
-                    Rectangle {
-                        width: 100%;
-                        height: 26px;
-                        y: (parent.height - self.height) / 2;
-                        border-radius: 8px;
-                        background: fit-ta.pressed ? #48484a : (fit-ta.has-hover ? #38383a : transparent);
-                        animate background { duration: 80ms; }
-                        Text {
-                            text: root.zoom-label;
-                            color: #e8e6e2;
-                            font-size: 12px;
-                            font-weight: 600;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            width: 100%;
-                            height: 100%;
-                        }
-                    }
-                    fit-ta := TouchArea {
-                        clicked => { root.zoom-reset(); }
-                    }
-                }
-                ToolBtn { icon: "plus"; clicked => { root.zoom-in(); } }
             }
         }
     }
@@ -664,8 +771,19 @@ export component AnnotateWindow inherits Window {
                 }
                 return accept;
             }
-            if (e.modifiers.control && e.text == "z") { root.undo(); return accept; }
-            if (e.modifiers.control && e.text == "y") { root.redo(); return accept; }
+            if (root.confirm-discard || !e.modifiers.control) {
+                return reject;
+            }
+            // Shift and Caps Lock turn the letter into its capital.
+            if (e.text == "z" || e.text == "Z") {
+                if (e.modifiers.shift) { root.redo(); } else { root.undo(); }
+                return accept;
+            }
+            if (e.text == "y" || e.text == "Y") { root.redo(); return accept; }
+            if (e.text == "s" || e.text == "S") { root.request-save(); return accept; }
+            if (e.text == "+" || e.text == "=") { root.zoom-view(1); return accept; }
+            if (e.text == "-") { root.zoom-view(-1); return accept; }
+            if (e.text == "0") { root.zoom-view(0); return accept; }
             return reject;
         }
     }
@@ -675,7 +793,7 @@ export component AnnotateWindow inherits Window {
     if root.confirm-discard : Rectangle {
         width: root.width;
         height: root.height;
-        background: #00000099;
+        background: Theme.scrim;
         TouchArea {
             width: 100%;
             height: 100%;
@@ -687,11 +805,11 @@ export component AnnotateWindow inherits Window {
             width: 400px;
             height: 136px;
             border-radius: 14px;
-            background: #1e1e20;
+            background: Theme.raised;
             border-width: 1px;
-            border-color: #333336;
+            border-color: Theme.island;
             drop-shadow-blur: 18px;
-            drop-shadow-color: #00000088;
+            drop-shadow-color: Theme.shadow-modal;
             drop-shadow-offset-y: 5px;
             TouchArea {
                 width: 100%;
@@ -702,13 +820,13 @@ export component AnnotateWindow inherits Window {
                 spacing: 8px;
                 Text {
                     text: @tr("Discard your annotations?");
-                    color: #f0f0f2;
+                    color: Theme.ink-1;
                     font-size: 15px;
                     font-weight: 600;
                 }
                 Text {
                     text: @tr("Everything drawn since the editor opened will be lost.");
-                    color: #a8a8ac;
+                    color: Theme.ink-2;
                     font-size: 12px;
                     wrap: word-wrap;
                     vertical-stretch: 1;
