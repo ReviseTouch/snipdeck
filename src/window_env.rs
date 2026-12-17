@@ -222,12 +222,15 @@ mod tests {
 /// after every `show()` — on Wayland a hidden window is destroyed and the next
 /// show builds a new one. A window shown during this turn of the event loop
 /// has no native window until the next turn, so it is tried again then.
+///
+/// On macOS it also paints the frame at all: see [`opaque_frame`].
 pub fn set_frame_theme<C: slint::ComponentHandle + 'static>(c: &C, dark: bool) {
     use i_slint_backend_winit::winit::window::Theme;
     use i_slint_backend_winit::WinitWindowAccessor;
     let want = if dark { Theme::Dark } else { Theme::Light };
     let apply = move |w: &slint::Window| {
         w.with_winit_window(|native| {
+            opaque_frame(native);
             if native.theme() != Some(want) {
                 native.set_theme(Some(want));
             }
@@ -242,6 +245,23 @@ pub fn set_frame_theme<C: slint::ComponentHandle + 'static>(c: &C, dark: bool) {
             }
         });
     }
+}
+
+/// Give a framed window back its title bar on macOS.
+///
+/// Slint 1.16 creates every window transparent, for the frameless ones that
+/// need it (the overlay, the menus). On macOS winit makes a window transparent
+/// by clearing the NSWindow's background colour, and AppKit then leaves the
+/// whole frame unpainted, the native title bar included: the gallery's traffic
+/// lights hung over whatever was behind the window. `set_transparent(false)`
+/// puts the background colour back. Slint 1.19 does this itself, asking for
+/// transparency only for a translucent or frameless window. Framed windows
+/// only; nothing to do on other systems, where the frame is the system's.
+pub fn opaque_frame(native: &i_slint_backend_winit::winit::window::Window) {
+    #[cfg(target_os = "macos")]
+    native.set_transparent(false);
+    #[cfg(not(target_os = "macos"))]
+    let _ = native;
 }
 
 /// Put a just-shown always-on-top window above the others on X11. Call after

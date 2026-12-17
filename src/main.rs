@@ -417,6 +417,23 @@ fn main() -> Result<(), slint::PlatformError> {
             });
         });
     }
+    // macOS: the gallery's title bar, unpainted under Slint's transparent
+    // window (see `window_env::opaque_frame`). Awaited rather than done after
+    // `show()`, because an autostarted app shows the gallery later, from any
+    // of several places, and the native window exists only from then on.
+    #[cfg(target_os = "macos")]
+    {
+        let weak_frame = main_window.as_weak();
+        let _ = slint::spawn_local(async move {
+            use i_slint_backend_winit::WinitWindowAccessor;
+            let Some(w) = weak_frame.upgrade() else { return };
+            match w.window().winit_window().await {
+                Ok(native) => window_env::opaque_frame(&native),
+                Err(e) => log::warn!("winit_window().await failed ({e:?}); title bar left transparent"),
+            }
+        });
+    }
+
     let mut state = app::AppState::new();
     state.wire_callbacks(&main_window);
     state.refresh_gallery(&main_window);
