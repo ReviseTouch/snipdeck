@@ -109,6 +109,8 @@ impl Default for Settings {
             // terminal (GNOME Terminal, Ptyxis, Konsole, Windows Terminal) and
             // Ctrl+Shift+A/G are taken in browsers, and a global hotkey takes
             // the combination away from every application while Snipdeck runs.
+            // On macOS Ctrl reads as ⌘ and Win as ⌃ (hotkeys::modifier), so
+            // these are ⌥⇧⌘A/C/X/G and ⌃⌥H there.
             hotkey_snip: "CtrlAltShift+A".into(),
             hotkey_snip_clip: "CtrlAltShift+C".into(),
             hotkey_clip_only: "CtrlAltShift+X".into(),

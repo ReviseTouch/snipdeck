@@ -154,7 +154,15 @@ impl HotkeyService {
     }
 }
 
+/// Whether the settings' modifier names take their macOS meaning: see
+/// [`modifier`].
+const MAC: bool = cfg!(target_os = "macos");
+
 fn parse_hotkey(s: &str) -> anyhow::Result<HotKey> {
+    parse_hotkey_for(s, MAC)
+}
+
+fn parse_hotkey_for(s: &str, mac: bool) -> anyhow::Result<HotKey> {
     let parts: Vec<&str> = s.split('+').map(|p| p.trim()).collect();
     if parts.is_empty() {
         return Err(anyhow!("empty hotkey"));
@@ -163,23 +171,43 @@ fn parse_hotkey(s: &str) -> anyhow::Result<HotKey> {
     let mut mods = Modifiers::empty();
     for m in mods_str {
         for token in split_modifiers(m) {
-            match token.to_ascii_lowercase().as_str() {
-                "ctrl" | "control" => mods |= Modifiers::CONTROL,
-                "shift" => mods |= Modifiers::SHIFT,
-                "alt" => mods |= Modifiers::ALT,
-                "win" | "super" | "cmd" | "meta" => mods |= Modifiers::META,
-                "" => {}
-                other => return Err(anyhow!("unknown modifier: {other}")),
-            }
+            mods |= modifier(&token, mac).ok_or_else(|| anyhow!("unknown modifier: {token}"))?;
         }
     }
     let code = parse_code(key).ok_or_else(|| anyhow!("unknown key: {key}"))?;
     Ok(HotKey::new(Some(mods), code))
 }
 
+/// One modifier name of the settings format, as `global-hotkey` reads it.
+///
+/// On macOS the settings' "Ctrl" is Command (⌘) and "Win" is Control (⌃).
+/// That is what a Mac user means by the PC's Ctrl — Ctrl+C there is ⌘C here —
+/// and how Slint already hands keys to the UI, where `control` is Command, so
+/// the editors' Ctrl+Z and Ctrl+S are ⌘Z and ⌘S. The defaults follow without
+/// a separate set: Ctrl+Alt+Shift+A is ⌥⇧⌘A, which is also what those keys on
+/// a PC keyboard send through a KVM that maps Ctrl to Command, and Win+Alt+H
+/// is ⌃⌥H rather than ⌥⌘H, the system's "Hide Others" in every app. "Cmd" is
+/// ⌘ on a Mac and, as before, the Win/Super key elsewhere.
+fn modifier(token: &str, mac: bool) -> Option<Modifiers> {
+    Some(match token.to_ascii_lowercase().as_str() {
+        "ctrl" | "control" if mac => Modifiers::SUPER,
+        "ctrl" | "control" => Modifiers::CONTROL,
+        "win" | "super" | "meta" if mac => Modifiers::CONTROL,
+        "win" | "super" | "meta" | "cmd" => Modifiers::SUPER,
+        "alt" | "option" => Modifiers::ALT,
+        "shift" => Modifiers::SHIFT,
+        "" => Modifiers::empty(),
+        _ => return None,
+    })
+}
+
 /// A configured combination as people write it: "CtrlAltShift+A" becomes
-/// "Ctrl+Alt+Shift+A", and Win is "Super" where the key is called that.
+/// "Ctrl+Alt+Shift+A", and Win is "Super" where the key is called that. On
+/// macOS it is the Mac's own notation instead: ⌥⇧⌘A.
 pub fn display(combo: &str) -> String {
+    if MAC {
+        return mac_label(combo);
+    }
     let mut parts: Vec<String> = Vec::new();
     for token in combo.split('+').map(str::trim).filter(|t| !t.is_empty()) {
         for part in split_modifiers(token) {
@@ -192,6 +220,42 @@ pub fn display(combo: &str) -> String {
         }
     }
     parts.join("+")
+}
+
+/// A combination in Mac notation: the modifier symbols with no separator, in
+/// the order Apple lists them (Control, Option, Shift, Command), then the key.
+/// The names mean what they mean on macOS (see [`modifier`]).
+fn mac_label(combo: &str) -> String {
+    let parts: Vec<&str> = combo.split('+').map(str::trim).filter(|t| !t.is_empty()).collect();
+    let Some((key, mods_str)) = parts.split_last() else {
+        return String::new();
+    };
+    let mut mods = Modifiers::empty();
+    for m in mods_str {
+        for token in split_modifiers(m) {
+            mods |= modifier(&token, true).unwrap_or_else(Modifiers::empty);
+        }
+    }
+    let mut out = String::new();
+    for (flag, symbol) in [
+        (Modifiers::CONTROL, "⌃"),
+        (Modifiers::ALT, "⌥"),
+        (Modifiers::SHIFT, "⇧"),
+        (Modifiers::SUPER, "⌘"),
+    ] {
+        if mods.contains(flag) {
+            out.push_str(symbol);
+        }
+    }
+    let key = match key.to_ascii_uppercase().as_str() {
+        "ENTER" | "RETURN" => "↩".to_string(),
+        "DELETE" | "DEL" => "⌦".to_string(),
+        "SPACE" => "Space".to_string(),
+        k if k.chars().count() == 1 => k.to_string(),
+        _ => key.to_string(),
+    };
+    out.push_str(&key);
+    out
 }
 
 /// Split a token like "CtrlShift" into ["Ctrl", "Shift"]: the settings format
@@ -281,6 +345,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(not(target_os = "macos"))]
     fn combinations_are_shown_as_written() {
         assert_eq!(display("CtrlAltShift+A"), "Ctrl+Alt+Shift+A");
         assert_eq!(display("Ctrl+Alt+F12"), "Ctrl+Alt+F12");
@@ -290,15 +355,43 @@ mod tests {
 
     #[test]
     fn parses_ctrl_shift_a() {
-        let hk = parse_hotkey("CtrlShift+A").unwrap();
+        let hk = parse_hotkey_for("CtrlShift+A", false).unwrap();
         assert_eq!(hk.mods, Modifiers::CONTROL | Modifiers::SHIFT);
         assert_eq!(hk.key, Code::KeyA);
     }
 
     #[test]
     fn parses_plus_separated() {
-        let hk = parse_hotkey("Ctrl+Alt+F12").unwrap();
+        let hk = parse_hotkey_for("Ctrl+Alt+F12", false).unwrap();
         assert_eq!(hk.mods, Modifiers::CONTROL | Modifiers::ALT);
         assert_eq!(hk.key, Code::F12);
+    }
+
+    #[test]
+    fn on_a_mac_ctrl_is_command_and_win_is_control() {
+        let hk = parse_hotkey_for("CtrlAltShift+A", true).unwrap();
+        assert_eq!(hk.mods, Modifiers::SUPER | Modifiers::ALT | Modifiers::SHIFT);
+        let hk = parse_hotkey_for("WinAlt+H", true).unwrap();
+        assert_eq!(hk.mods, Modifiers::CONTROL | Modifiers::ALT);
+        let hk = parse_hotkey_for("Cmd+Shift+5", true).unwrap();
+        assert_eq!(hk.mods, Modifiers::SUPER | Modifiers::SHIFT);
+        // Elsewhere the names keep their own keys.
+        let hk = parse_hotkey_for("WinAlt+H", false).unwrap();
+        assert_eq!(hk.mods, Modifiers::SUPER | Modifiers::ALT);
+    }
+
+    #[test]
+    fn mac_labels_use_apples_symbols_and_order() {
+        assert_eq!(mac_label("CtrlAltShift+A"), "⌥⇧⌘A");
+        assert_eq!(mac_label("WinAlt+H"), "⌃⌥H");
+        assert_eq!(mac_label("ShiftCtrl+F12"), "⇧⌘F12");
+        assert_eq!(mac_label("Ctrl+Space"), "⌘Space");
+        assert_eq!(mac_label("WinCtrl+x"), "⌃⌘X");
+    }
+
+    #[test]
+    fn unknown_modifiers_are_refused() {
+        assert!(parse_hotkey_for("Hyper+A", false).is_err());
+        assert!(parse_hotkey_for("Hyper+A", true).is_err());
     }
 }

@@ -384,6 +384,7 @@ impl AppState {
         window.set_hotkey_snip(crate::hotkeys::display(&self.settings.hotkey_snip).into());
         window.set_hotkey_snip_clip(crate::hotkeys::display(&self.settings.hotkey_snip_clip).into());
         window.set_hotkey_clip_only(crate::hotkeys::display(&self.settings.hotkey_clip_only).into());
+        window.set_hotkey_toggle(crate::hotkeys::display(&self.settings.hotkey_toggle_visibility).into());
         // Which gesture the hints should name: Win+drag needs the Windows hook,
         // Super+Alt+drag the GNOME extension, and elsewhere there is none.
         window.set_capture_gesture(if cfg!(target_os = "windows") {
