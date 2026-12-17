@@ -88,13 +88,6 @@ i-slint-backend-winit = { version = "1.16", features = ["renderer-femtovg"] }
 # runtime. Windows uses rfd's blocking dialogs and needs none of it.
 pollster = "0.3"
 
-# The global pointer hook behind Win+drag, used on Windows (as the fallback to
-# the native hook) and macOS. Not on Linux: there it reads /dev/input, which
-# only an `input`-group user can, and harmed more than it helped where it
-# could (see mouse_trigger::start_polling).
-[target.'cfg(not(target_os = "linux"))'.dependencies]
-rdev = { version = "0.5", features = ["unstable_grab"] }
-
 [target.'cfg(target_os = "windows")'.dependencies]
 # Software on Windows, which `main` installs by name: the transparent snip
 # overlay composites the same on every monitor through DWM's standard path,
@@ -106,6 +99,12 @@ rdev = { version = "0.5", features = ["unstable_grab"] }
 # femtovg without a word, and all three were quietly lost.
 slint = { version = "1.8", default-features = false, features = ["renderer-software"] }
 i-slint-backend-winit = { version = "1.16", features = ["renderer-software"] }
+# The global pointer hook behind Win+drag, as the fallback to the native hook.
+# Windows only. Not on Linux: there it reads /dev/input, which only an
+# `input`-group user can, and harmed more than it helped where it could. Not
+# on macOS: its key handler crashed the app whenever a Snipdeck window had
+# focus, and it never saw a drag (see mouse_trigger::start_polling).
+rdev = { version = "0.5", features = ["unstable_grab"] }
 windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",

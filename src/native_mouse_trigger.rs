@@ -1,10 +1,8 @@
+#[cfg(target_os = "windows")]
 use crossbeam_channel::Sender;
 
+#[cfg(target_os = "windows")]
 use crate::mouse_trigger::MouseTriggerEvent;
-
-#[cfg(not(target_os = "windows"))]
-#[cfg_attr(target_os = "linux", allow(dead_code))] // Linux starts no hook at all
-pub fn spawn_listener(_tx: Sender<MouseTriggerEvent>) {}
 
 #[cfg(not(target_os = "windows"))]
 pub fn force_release_modifiers() {}

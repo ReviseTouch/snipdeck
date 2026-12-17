@@ -1,10 +1,10 @@
 use crossbeam_channel::{unbounded, Receiver, Sender};
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
 use parking_lot::Mutex;
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
 use rdev::{grab, Button, Event, EventType, Key};
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
 use std::sync::Arc;
 
 /// One-shot arm flag. The tray's "Yeni Snip Al" command sets this so the
@@ -34,7 +34,7 @@ pub(crate) static FREEZE_ARMED: AtomicBool = AtomicBool::new(false);
 /// the user's release (thread-spawn latency), and F23 collided with the
 /// Copilot key chord (hardware Copilot = Win+Shift+F23 — exactly what our
 /// injection produced during a Win+Shift+drag snip on Copilot-era machines).
-#[cfg_attr(target_os = "linux", allow(dead_code))] // set by the hooks, which Linux has none of
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))] // set by the hooks, which only Windows has
 pub(crate) static DISGUISE_WINUP_ARMED: AtomicBool = AtomicBool::new(false);
 
 /// Colour-picker mode: when armed, the next left-click captures the pixel under
@@ -80,7 +80,7 @@ pub(crate) fn consume_armed() -> bool {
 }
 
 /// Enter colour-pick mode (called when the eyedropper tool starts).
-#[cfg_attr(target_os = "linux", allow(dead_code))] // hook-driven; Linux picks through the portal
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))] // hook-driven; only Windows has the hook
 pub fn arm_color_pick() {
     COLOR_PICK_ARMED.store(true, Ordering::Relaxed);
 }
@@ -92,7 +92,7 @@ pub fn disarm_color_pick() {
 
 /// Take-and-clear the colour-pick arm (the click that picks the pixel, or an
 /// Esc that cancels the mode). Shared with the native backend.
-#[cfg_attr(target_os = "linux", allow(dead_code))] // hook-driven; Linux picks through the portal
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))] // hook-driven; only Windows has the hook
 pub(crate) fn consume_color_pick() -> bool {
     COLOR_PICK_ARMED.swap(false, Ordering::Relaxed)
 }
@@ -107,10 +107,10 @@ pub fn clear_freeze() {
 /// whichever hook backend is active (rdev or native) so the pump — which
 /// can't see the backend's private state — knows to keep ticking and stream
 /// the live selection rectangle even if the cursor momentarily stops moving.
-#[cfg_attr(target_os = "linux", allow(dead_code))] // set by the hooks, which Linux has none of
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))] // set by the hooks, which only Windows has
 static SNIP_ACTIVE: AtomicBool = AtomicBool::new(false);
 
-#[cfg_attr(target_os = "linux", allow(dead_code))] // set by the hooks, which Linux has none of
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))] // set by the hooks, which only Windows has
 pub(crate) fn set_snip_active(active: bool) {
     SNIP_ACTIVE.store(active, Ordering::Relaxed);
 }
@@ -141,7 +141,7 @@ pub enum MouseTriggerEvent {
     FreezeArm { x: i32, y: i32 },
     /// Colour-pick mode: the user clicked at this point to grab its pixel colour.
     /// Hook-driven; on Linux the colour comes from the desktop portal instead.
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     ColorPick { x: i32, y: i32 },
     Move { x: i32, y: i32 },
     Release { x: i32, y: i32 },
@@ -168,12 +168,22 @@ impl MouseTriggerService {
         // and left Super stuck down after Super+Shift+Space. Capture runs
         // through the overlay and the GNOME extension instead, and the colour
         // picker through the desktop portal.
-        #[cfg(target_os = "linux")]
+        //
+        // None on macOS either, where rdev did worse than nothing. Its key
+        // handler asks the Text Services Manager for the key's character
+        // (`TSMGetInputSourceProperty`) from the hook thread, and with a
+        // Snipdeck window focused macOS asserts that call onto the main queue
+        // and kills the process (SIGTRAP in `dispatch_assert_queue`): any key
+        // pressed in a snip window brought the app down. It also drops
+        // LeftMouseDragged, so it never saw a drag, and a Cmd+click — an
+        // everyday gesture there — became a snip. The overlay captures every
+        // drag itself, as on Linux.
+        #[cfg(not(target_os = "windows"))]
         {
-            log::info!("mouse trigger: no global pointer hook on Linux");
+            log::info!("mouse trigger: no global pointer hook here");
             POINTER_HOOK_FAILED.store(true, Ordering::Relaxed);
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "windows")]
         if native_backend_enabled() {
             log::info!("mouse trigger backend: native Windows hook");
             crate::native_mouse_trigger::spawn_listener(tx.clone());
@@ -211,7 +221,7 @@ fn native_backend_enabled() -> bool {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
 #[derive(Default)]
 struct HookState {
     win_down: AtomicBool,
@@ -221,7 +231,7 @@ struct HookState {
     snip_active: AtomicBool,
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
 fn spawn_listener(tx: Sender<MouseTriggerEvent>) {
     std::thread::spawn(move || {
         let state = Arc::new(HookState::default());
@@ -444,7 +454,7 @@ fn spawn_listener(tx: Sender<MouseTriggerEvent>) {
     });
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
 fn modifier_snapshot(state: &HookState) -> ModifierSet {
     ModifierSet {
         ctrl: modifier_down_now(&state.ctrl_down, &[0x11, 0xA2, 0xA3]),
@@ -453,45 +463,35 @@ fn modifier_snapshot(state: &HookState) -> ModifierSet {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
 fn win_down_now(state: &HookState) -> bool {
     modifier_down_now(&state.win_down, &[0x5B, 0x5C])
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
 fn shift_down_now(state: &HookState) -> bool {
     modifier_down_now(&state.shift_down, &[0x10, 0xA0, 0xA1])
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
 fn modifier_down_now(flag: &AtomicBool, virtual_keys: &[u16]) -> bool {
-    #[cfg(target_os = "windows")]
-    {
-        // On Windows the OS async key-state is authoritative. A low-level
-        // keyboard hook has a hard per-callback timeout, so under load (the
-        // burst of mouse-move events while dragging a snip) Windows can skip
-        // calling our hook for an event — and we miss the physical KeyUp.
-        // That used to leave this flag stuck `true`, so every later
-        // left-click started a fresh snip until the user tapped the key
-        // again. GetAsyncKeyState reports the real hardware state, so when it
-        // says the key is up we clear the stale flag and report up; the flag
-        // is only a fast-path that must never override reality.
-        // (Mirrors the native backend's `reconcile_modifier_state`.)
-        let physically_down = virtual_keys.iter().copied().any(async_key_down);
-        if !physically_down {
-            flag.store(false, Ordering::Relaxed);
-        }
-        physically_down
+    // The OS async key-state is authoritative. A low-level keyboard hook has a
+    // hard per-callback timeout, so under load (the burst of mouse-move events
+    // while dragging a snip) Windows can skip calling our hook for an event —
+    // and we miss the physical KeyUp. That used to leave this flag stuck
+    // `true`, so every later left-click started a fresh snip until the user
+    // tapped the key again. GetAsyncKeyState reports the real hardware state,
+    // so when it says the key is up we clear the stale flag and report up; the
+    // flag is only a fast-path that must never override reality.
+    // (Mirrors the native backend's `reconcile_modifier_state`.)
+    let physically_down = virtual_keys.iter().copied().any(async_key_down);
+    if !physically_down {
+        flag.store(false, Ordering::Relaxed);
     }
-    #[cfg(not(target_os = "windows"))]
-    {
-        // No reliable async key-state API here; trust the tracked flag.
-        let _ = virtual_keys;
-        flag.load(Ordering::Relaxed)
-    }
+    physically_down
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
 fn cursor_pos_or_last(last_pos: &Mutex<(i32, i32)>) -> (i32, i32) {
     let pos = current_cursor_pos().unwrap_or_else(|| *last_pos.lock());
     *last_pos.lock() = pos;
@@ -505,11 +505,6 @@ fn async_key_down(vk: u16) -> bool {
     unsafe { (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0 }
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-fn async_key_down(_vk: u16) -> bool {
-    false
-}
-
 #[cfg(target_os = "windows")]
 fn current_cursor_pos() -> Option<(i32, i32)> {
     use windows::Win32::Foundation::POINT;
@@ -521,11 +516,6 @@ fn current_cursor_pos() -> Option<(i32, i32)> {
             .is_ok()
             .then_some((point.x, point.y))
     }
-}
-
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-fn current_cursor_pos() -> Option<(i32, i32)> {
-    None
 }
 
 /// Replacement for a lone post-snip Win key-up (the physical one was
@@ -583,9 +573,6 @@ fn inject_disguised_winup(left: bool) {
         inputs.len()
     );
 }
-
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-fn inject_disguised_winup(_left: bool) {}
 
 /// Called after a Win+LMouse snip finishes or cancels. Deliberately does NOT
 /// synthesize modifier KEYUPs: releasing Win/Ctrl/Alt/Shift here would (a)
