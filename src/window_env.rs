@@ -330,6 +330,14 @@ pub fn cover_screen(native: &i_slint_backend_winit::winit::window::Window) {
         if !screen.is_null() {
             let frame: CgRect = msg_send![screen, frame];
             let _: () = msg_send![window, setFrame: frame, display: true];
+            let now: CgRect = msg_send![window, frame];
+            log::debug!(
+                "overlay: screen frame {:?}, window frame now {:?} (Cocoa, bottom-left origin)",
+                (frame.0 .0, frame.0 .1, frame.1 .0, frame.1 .1),
+                (now.0 .0, now.0 .1, now.1 .0, now.1 .1),
+            );
+        } else {
+            log::debug!("overlay: window has no screen yet; frame left to winit");
         }
     }
     // Esc reaches the overlay before any click, as when fullscreen brought

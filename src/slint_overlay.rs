@@ -165,6 +165,7 @@ impl SlintOverlayManager {
             1.0
         };
         self.monitor = Some(area);
+        log::debug!("overlay: over {area:?} at scale {}", self.scale_factor);
         // Every size below is provisional until the compositor answers.
         self.synced.set(false);
 
@@ -359,8 +360,16 @@ impl SlintOverlayManager {
         }
 
         // The numbers are real now, so the backdrop can be shown.
-        if !self.synced.replace(true) && self.has_frozen.get() {
-            win.set_frozen(true);
+        if !self.synced.replace(true) {
+            log::debug!(
+                "overlay: synced at {:?}, {}x{} logical",
+                win.window().position(),
+                w,
+                h
+            );
+            if self.has_frozen.get() {
+                win.set_frozen(true);
+            }
         }
     }
 
