@@ -166,6 +166,8 @@ impl SlintOverlayManager {
         };
         self.monitor = Some(area);
         log::debug!("overlay: over {area:?} at scale {}", self.scale_factor);
+        #[cfg(target_os = "macos")]
+        log::debug!("overlay: show at t+{} ms", crate::window_env::since_start_ms());
         // Every size below is provisional until the compositor answers.
         self.synced.set(false);
 
@@ -258,6 +260,8 @@ impl SlintOverlayManager {
                     if let Some(w) = weak.upgrade() {
                         let done = w.window().with_winit_window(crate::window_env::cover_screen);
                         log::debug!("overlay: cover_screen deferred, applied={}", done.is_some());
+                        #[cfg(target_os = "macos")]
+                        log::debug!("overlay: deferred cover at t+{} ms", crate::window_env::since_start_ms());
                     }
                 });
             }
@@ -374,6 +378,8 @@ impl SlintOverlayManager {
                 w,
                 h
             );
+            #[cfg(target_os = "macos")]
+            log::debug!("overlay: synced at t+{} ms", crate::window_env::since_start_ms());
             if self.has_frozen.get() {
                 win.set_frozen(true);
             }

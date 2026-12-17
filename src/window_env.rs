@@ -321,6 +321,14 @@ pub fn keep_covering(native: &i_slint_backend_winit::winit::window::Window) {
     }
 }
 
+/// Milliseconds since the first call, for ordering the overlay's debug lines
+/// (the log's own timestamps are whole seconds).
+#[cfg(target_os = "macos")]
+pub fn since_start_ms() -> u128 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_millis()
+}
+
 /// The few AppKit calls the overlay needs, which winit does not make.
 #[cfg(target_os = "macos")]
 mod appkit {
@@ -373,8 +381,14 @@ mod appkit {
             let want: CgRect = msg_send![screen, frame];
             let have: CgRect = msg_send![window, frame];
             if have != want {
+                let mask: usize = msg_send![window, styleMask];
+                let visible: bool = msg_send![window, isVisible];
                 let _: () = msg_send![window, setFrame: want, display: true];
-                log::debug!("overlay: frame {have:?} put back on its screen's, {want:?}");
+                log::debug!(
+                    "overlay: frame {have:?} put back on its screen's, {want:?} \
+                     (style mask {mask:#x}, visible {visible}, t+{} ms)",
+                    super::since_start_ms()
+                );
             }
         }
     }
