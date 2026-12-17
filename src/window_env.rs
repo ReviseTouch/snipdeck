@@ -315,6 +315,9 @@ pub fn cover_screen(native: &i_slint_backend_winit::winit::window::Window) {
     let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
         return;
     };
+    // Esc reaches the overlay before any click, as when fullscreen brought
+    // Snipdeck to the front. First: bringing the window forward may move it.
+    native.focus_window();
     // SAFETY: `ns_view` is this window's live NSView, and winit hands it out
     // on the main thread, where AppKit wants these calls. Every selector is
     // NSWindow's or NSScreen's own, with AppKit's argument and return types.
@@ -340,9 +343,6 @@ pub fn cover_screen(native: &i_slint_backend_winit::winit::window::Window) {
             log::debug!("overlay: window has no screen yet; frame left to winit");
         }
     }
-    // Esc reaches the overlay before any click, as when fullscreen brought
-    // Snipdeck to the front.
-    native.focus_window();
 }
 
 /// Put a just-shown always-on-top window above the others on X11. Call after
