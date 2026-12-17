@@ -359,6 +359,13 @@ impl SlintOverlayManager {
                 .set((monitor.x, monitor.y, self.capture_scale(win)));
         }
 
+        // Something moves it after `show` on macOS (see `keep_covering`).
+        #[cfg(target_os = "macos")]
+        {
+            use i_slint_backend_winit::WinitWindowAccessor;
+            win.window().with_winit_window(crate::window_env::keep_covering);
+        }
+
         // The numbers are real now, so the backdrop can be shown.
         if !self.synced.replace(true) {
             log::debug!(

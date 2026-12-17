@@ -276,24 +276,66 @@ pub fn opaque_frame(native: &i_slint_backend_winit::winit::window::Window) {
 /// the edges, so the window goes to the pop-up menu level, 101, above both.
 /// It joins every Space, so it comes up on the one in front, over a
 /// fullscreen app too, rather than calling the user back to the Space it was
-/// first shown on (the window is kept between snips).
+/// first shown on.
 ///
 /// Call after every `show()`; nothing else may set the level afterwards
-/// (`keep_above` would put it back to 3).
+/// (`keep_above` would put it back to 3). The frame does not stay put by
+/// itself: see [`keep_covering`].
 #[cfg(target_os = "macos")]
 pub fn cover_screen(native: &i_slint_backend_winit::winit::window::Window) {
+    use objc2::msg_send;
+    /// NSPopUpMenuWindowLevel.
+    const LEVEL: isize = 101;
+    /// NSWindowCollectionBehavior: CanJoinAllSpaces | Stationary |
+    /// IgnoresCycle | FullScreenAuxiliary.
+    const BEHAVIOUR: usize = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
+
+    // Esc reaches the overlay before any click, as when fullscreen brought
+    // Snipdeck to the front.
+    native.focus_window();
+    let Some(window) = appkit::ns_window(native) else {
+        return;
+    };
+    // SAFETY: NSWindow's own selectors with AppKit's argument types, on the
+    // main thread (winit hands its window out nowhere else).
+    unsafe {
+        let _: () = msg_send![window, setLevel: LEVEL];
+        let _: () = msg_send![window, setCollectionBehavior: BEHAVIOUR];
+    }
+    appkit::fill_screen(window);
+}
+
+/// Put the overlay back over its whole screen if it has moved. Every tick
+/// while it is up.
+///
+/// The frame `cover_screen` sets is moved 62 px down soon after, on a 1440 px
+/// screen with a 30 px menu bar, so the frozen picture sat that much below
+/// the real screen and the pointer. A bare AppKit window given the same
+/// level, frame and behaviour stays where it is put, so the move comes from
+/// the window's own toolkit, after the window is shown. Checking costs two
+/// frame queries; nothing is set while the frame is right.
+#[cfg(target_os = "macos")]
+pub fn keep_covering(native: &i_slint_backend_winit::winit::window::Window) {
+    if let Some(window) = appkit::ns_window(native) {
+        appkit::fill_screen(window);
+    }
+}
+
+/// The few AppKit calls the overlay needs, which winit does not make.
+#[cfg(target_os = "macos")]
+mod appkit {
     use objc2::encode::{Encode, Encoding};
     use objc2::msg_send;
     use objc2::runtime::AnyObject;
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+    /// CGRect: origin x and y, then width and height. AppKit's frames have a
+    /// bottom-left origin.
     #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct Pair(f64, f64);
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct CgRect(Pair, Pair);
-    // CGRect { CGPoint origin; CGSize size; }, as AppKit declares it.
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    struct CgRect(f64, f64, f64, f64);
+    // SAFETY: the layout of CGRect { CGPoint origin; CGSize size; } with
+    // 64-bit CGFloat, under AppKit's own type names.
     unsafe impl Encode for CgRect {
         const ENCODING: Encoding = Encoding::Struct(
             "CGRect",
@@ -303,44 +345,37 @@ pub fn cover_screen(native: &i_slint_backend_winit::winit::window::Window) {
             ],
         );
     }
-    /// NSPopUpMenuWindowLevel.
-    const LEVEL: isize = 101;
-    /// NSWindowCollectionBehavior: CanJoinAllSpaces | Stationary |
-    /// IgnoresCycle | FullScreenAuxiliary.
-    const BEHAVIOUR: usize = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
 
-    let Ok(handle) = native.window_handle() else {
-        return;
-    };
-    let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
-        return;
-    };
-    // Esc reaches the overlay before any click, as when fullscreen brought
-    // Snipdeck to the front. First: bringing the window forward may move it.
-    native.focus_window();
-    // SAFETY: `ns_view` is this window's live NSView, and winit hands it out
-    // on the main thread, where AppKit wants these calls. Every selector is
-    // NSWindow's or NSScreen's own, with AppKit's argument and return types.
-    unsafe {
+    /// The NSWindow behind a winit window.
+    pub(super) fn ns_window(
+        native: &i_slint_backend_winit::winit::window::Window,
+    ) -> Option<*mut AnyObject> {
+        let handle = native.window_handle().ok()?;
+        let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+            return None;
+        };
         let view = appkit.ns_view.as_ptr().cast::<AnyObject>();
-        let window: *mut AnyObject = msg_send![view, window];
-        if window.is_null() {
-            return;
-        }
-        let _: () = msg_send![window, setLevel: LEVEL];
-        let _: () = msg_send![window, setCollectionBehavior: BEHAVIOUR];
-        let screen: *mut AnyObject = msg_send![window, screen];
-        if !screen.is_null() {
-            let frame: CgRect = msg_send![screen, frame];
-            let _: () = msg_send![window, setFrame: frame, display: true];
-            let now: CgRect = msg_send![window, frame];
-            log::debug!(
-                "overlay: screen frame {:?}, window frame now {:?} (Cocoa, bottom-left origin)",
-                (frame.0 .0, frame.0 .1, frame.1 .0, frame.1 .1),
-                (now.0 .0, now.0 .1, now.1 .0, now.1 .1),
-            );
-        } else {
-            log::debug!("overlay: window has no screen yet; frame left to winit");
+        // SAFETY: `ns_view` is this window's live NSView, handed out on the
+        // main thread; `-[NSView window]` takes nothing and returns the window.
+        let window: *mut AnyObject = unsafe { msg_send![view, window] };
+        (!window.is_null()).then_some(window)
+    }
+
+    /// Give `window` its screen's frame if it does not have it already.
+    pub(super) fn fill_screen(window: *mut AnyObject) {
+        // SAFETY: NSWindow's and NSScreen's own selectors with AppKit's
+        // argument and return types, on the main thread.
+        unsafe {
+            let screen: *mut AnyObject = msg_send![window, screen];
+            if screen.is_null() {
+                return;
+            }
+            let want: CgRect = msg_send![screen, frame];
+            let have: CgRect = msg_send![window, frame];
+            if have != want {
+                let _: () = msg_send![window, setFrame: want, display: true];
+                log::debug!("overlay: frame {have:?} put back on its screen's, {want:?}");
+            }
         }
     }
 }
