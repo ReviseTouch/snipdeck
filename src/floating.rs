@@ -202,11 +202,19 @@ impl FloatingManager {
         // which also hands off to the window manager rather than fighting it.
         // Windows keeps the delta path: it works, and it is what the rest of the
         // Win32 floating-window behaviour is built around.
+        //
+        // One mover per drag. Where the hand-off succeeds the pointer deltas
+        // below are dropped until the next press. A system that goes on
+        // delivering them while it moves the window itself would have the two
+        // movers push the snip about the pointer between them.
+        let handed_over = Rc::new(std::cell::Cell::new(false));
         #[cfg(not(target_os = "windows"))]
         {
             let shared_drag = self.shared.clone();
             let weak_drag = win.as_weak();
+            let handed_over = handed_over.clone();
             win.on_drag_start(move || {
+                handed_over.set(false);
                 if !crate::window_env::caps().interactive_move {
                     return;
                 }
@@ -220,6 +228,7 @@ impl FloatingManager {
                     log::debug!("compositor refused the interactive move");
                     return;
                 }
+                handed_over.set(true);
                 // The compositor owns the drag from here; no motion events reach
                 // us, so mark the snip moved now rather than on the first delta.
                 // Not in crop mode: there the handles are the crop, and hiding
@@ -233,6 +242,9 @@ impl FloatingManager {
         let shared = self.shared.clone();
         let weak = win.as_weak();
         win.on_drag_delta(move |dx, dy| {
+            if handed_over.get() {
+                return;
+            }
             crate::pump::wake();
             if let Some(c) = weak.upgrade() {
                 // The delta is in logical pixels, the window position in
