@@ -174,7 +174,7 @@ fn normalise_to_image(
 /// sharing dialog is the exception, answered with [`CaptureCancelled`]: going
 /// on to xcap asked again by another route — on GNOME through the Screenshot
 /// portal, shutter and all — after the user had said no.
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
 fn screencast_image(monitor_count: usize) -> anyhow::Result<Option<image::RgbaImage>> {
     if !crate::wayland_screencast::usable() {
         return Ok(None);
@@ -199,7 +199,8 @@ fn screencast_image(monitor_count: usize) -> anyhow::Result<Option<image::RgbaIm
     }
 }
 
-#[cfg(target_os = "windows")]
+/// No ScreenCast portal on Windows or macOS: xcap is the only path there.
+#[cfg(not(target_os = "linux"))]
 fn screencast_image(_monitor_count: usize) -> anyhow::Result<Option<image::RgbaImage>> {
     Ok(None)
 }

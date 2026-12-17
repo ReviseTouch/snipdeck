@@ -50,7 +50,7 @@ mod sxcu;
 mod upload;
 mod upload_window;
 mod window_env;
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
 mod wayland_screencast;
 mod window_metadata;
 mod window_tamer;
@@ -202,8 +202,13 @@ fn main() -> Result<(), slint::PlatformError> {
     // Cargo.toml). Slint answered "unrecognized renderer software, falling back
     // to FemtoVG", which worked under Wayland but left the main window unmapped
     // under XWayland — the app came up invisible with only a tray icon.
+    //
+    // macOS takes the same femtovg backend, without the startup token below:
+    // that is an X11/Wayland launcher protocol, and winit has no such thing
+    // on macOS to hand it to.
     #[cfg(not(target_os = "windows"))]
     {
+        let builder = i_slint_backend_winit::Backend::builder().with_renderer_name("femtovg");
         // The launcher's startup token, handed to the first window. Started
         // from the applications menu, the shell waits for the app to redeem
         // XDG_ACTIVATION_TOKEN (DESKTOP_STARTUP_ID on X11) with a window, and
@@ -213,22 +218,23 @@ fn main() -> Result<(), slint::PlatformError> {
         // itself, so it goes in through the attributes hook. Taken out of the
         // environment as well: a URL or an editor opened from Snipdeck must
         // not present it again.
-        use i_slint_backend_winit::winit::platform::startup_notify::WindowAttributesExtStartupNotify;
-        use i_slint_backend_winit::winit::window::ActivationToken;
-        let token = std::env::var("XDG_ACTIVATION_TOKEN")
-            .or_else(|_| std::env::var("DESKTOP_STARTUP_ID"))
-            .ok()
-            .filter(|t| !t.is_empty());
-        std::env::remove_var("XDG_ACTIVATION_TOKEN");
-        std::env::remove_var("DESKTOP_STARTUP_ID");
-        let token = std::cell::Cell::new(token);
-        let backend = i_slint_backend_winit::Backend::builder()
-            .with_renderer_name("femtovg")
-            .with_window_attributes_hook(move |attrs| match token.take() {
+        #[cfg(target_os = "linux")]
+        let builder = {
+            use i_slint_backend_winit::winit::platform::startup_notify::WindowAttributesExtStartupNotify;
+            use i_slint_backend_winit::winit::window::ActivationToken;
+            let token = std::env::var("XDG_ACTIVATION_TOKEN")
+                .or_else(|_| std::env::var("DESKTOP_STARTUP_ID"))
+                .ok()
+                .filter(|t| !t.is_empty());
+            std::env::remove_var("XDG_ACTIVATION_TOKEN");
+            std::env::remove_var("DESKTOP_STARTUP_ID");
+            let token = std::cell::Cell::new(token);
+            builder.with_window_attributes_hook(move |attrs| match token.take() {
                 Some(t) => attrs.with_activation_token(ActivationToken::from_raw(t)),
                 None => attrs,
             })
-            .build();
+        };
+        let backend = builder.build();
         match backend {
             Ok(backend) => match slint::platform::set_platform(Box::new(backend)) {
                 Ok(()) => log::info!("winit-femtovg backend installed via set_platform"),
@@ -411,7 +417,6 @@ fn main() -> Result<(), slint::PlatformError> {
             });
         });
     }
-
     let mut state = app::AppState::new();
     state.wire_callbacks(&main_window);
     state.refresh_gallery(&main_window);

@@ -83,6 +83,10 @@ skrifa = "0.40"
 [target.'cfg(not(target_os = "windows"))'.dependencies]
 slint = { version = "1.8", default-features = false, features = ["renderer-femtovg"] }
 i-slint-backend-winit = { version = "1.16", features = ["renderer-femtovg"] }
+# Drives rfd's async file dialogs on a worker thread (app/actions.rs), and
+# on Linux the portal round trips listed below — the app has no async
+# runtime. Windows uses rfd's blocking dialogs and needs none of it.
+pollster = "0.3"
 
 # The global pointer hook behind Win+drag, used on Windows (as the fallback to
 # the native hook) and macOS. Not on Linux: there it reads /dev/input, which
@@ -135,6 +139,14 @@ windows = { version = "0.58", features = [
 # Windows uses a named mutex there instead, so this never enters that build.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Not used directly: a pin on xcap's macOS dependency. core-foundation 0.10.1
+# added a second `ToVoid` impl for `CFArrayRef`, and xcap 0.0.14's
+# `src/macos/boxed.rs` (`self.cf_array_ref.to_void()`) no longer compiles —
+# E0282, type annotations needed. 0.10.0 is what xcap was written against.
+# Without this line the next `cargo update` would quietly bring 0.10.1 back.
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "=0.10.0"
 
 # Linux-only tray. Windows builds its tray natively on Shell_NotifyIconW (see
 # tray.rs) and pulls none of this in. tray-icon needs GTK initialised and a
@@ -194,7 +206,6 @@ ashpd = { version = "0.13", default-features = false, features = [
 # audio server, which on a Wayland desktop is everywhere, and the xcap path is
 # kept as the fallback regardless. Already in the tree, via wayland-sys.
 libloading = "0.8"
-pollster = "0.3"
 # The GNOME extension's channel into the app (see src/bus_service.rs).
 #
 # Already in the tree — ashpd above and Slint's winit backend both pull zbus 5
