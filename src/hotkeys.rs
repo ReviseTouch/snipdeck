@@ -183,11 +183,11 @@ fn parse_hotkey_for(s: &str, mac: bool) -> anyhow::Result<HotKey> {
 /// On macOS the settings' "Ctrl" is Command (⌘) and "Win" is Control (⌃).
 /// That is what a Mac user means by the PC's Ctrl — Ctrl+C there is ⌘C here —
 /// and how Slint already hands keys to the UI, where `control` is Command, so
-/// the editors' Ctrl+Z and Ctrl+S are ⌘Z and ⌘S. The defaults follow without
-/// a separate set: Ctrl+Alt+Shift+A is ⌥⇧⌘A, which is also what those keys on
-/// a PC keyboard send through a KVM that maps Ctrl to Command, and Win+Alt+H
-/// is ⌃⌥H rather than ⌥⌘H, the system's "Hide Others" in every app. "Cmd" is
-/// ⌘ on a Mac and, as before, the Win/Super key elsewhere.
+/// the editors' Ctrl+Z and Ctrl+S are ⌘Z and ⌘S. Win+Alt+H, the show/hide
+/// default, is then ⌃⌥H rather than ⌥⌘H, the system's "Hide Others" in every
+/// app; the capture defaults are Win-based on macOS for the same reasons
+/// (`settings::CAPTURE_MODS`). "Cmd" is ⌘ on a Mac and, as before, the
+/// Win/Super key elsewhere.
 fn modifier(token: &str, mac: bool) -> Option<Modifiers> {
     Some(match token.to_ascii_lowercase().as_str() {
         "ctrl" | "control" if mac => Modifiers::SUPER,

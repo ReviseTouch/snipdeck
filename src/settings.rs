@@ -99,23 +99,35 @@ pub struct Settings {
     pub thumb_size_index: i32,
 }
 
+/// The capture and gallery hotkeys' modifiers.
+///
+/// Ctrl+Alt+Shift, not Ctrl+Shift: Ctrl+Shift+C is copy in every terminal
+/// (GNOME Terminal, Ptyxis, Konsole, Windows Terminal) and Ctrl+Shift+A/G are
+/// taken in browsers, and a global hotkey takes the combination away from
+/// every application while Snipdeck runs.
+///
+/// Win+Alt+Shift on macOS, which reads Win as Control there
+/// (`hotkeys::modifier`): ⌃⌥⇧A. A global hotkey without ⌘ takes no app's
+/// shortcut away — the apps' own are ⌘ ones — and it is what Win+Alt+Shift+A
+/// on a PC keyboard arrives as through a KVM that hands the Mac Command for
+/// Ctrl and Control for the Windows key. Ctrl+Alt+Shift would be ⌥⇧⌘ there,
+/// which such a KVM cannot send: it reads Ctrl with the left Alt as AltGr and
+/// passes the Option alone, ⌥⇧A, a letter.
+const CAPTURE_MODS: &str = if cfg!(target_os = "macos") { "WinAltShift" } else { "CtrlAltShift" };
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
             save_dir: paths::default_save_dir(),
             default_format: "png".into(),
             border_color_active: [255, 138, 61], // Snipdeck orange
-            // Ctrl+Alt+Shift, not Ctrl+Shift: Ctrl+Shift+C is copy in every
-            // terminal (GNOME Terminal, Ptyxis, Konsole, Windows Terminal) and
-            // Ctrl+Shift+A/G are taken in browsers, and a global hotkey takes
-            // the combination away from every application while Snipdeck runs.
-            // On macOS Ctrl reads as ⌘ and Win as ⌃ (hotkeys::modifier), so
-            // these are ⌥⇧⌘A/C/X/G and ⌃⌥H there.
-            hotkey_snip: "CtrlAltShift+A".into(),
-            hotkey_snip_clip: "CtrlAltShift+C".into(),
-            hotkey_clip_only: "CtrlAltShift+X".into(),
+            // See `CAPTURE_MODS` for the modifiers.
+            hotkey_snip: format!("{CAPTURE_MODS}+A"),
+            hotkey_snip_clip: format!("{CAPTURE_MODS}+C"),
+            hotkey_clip_only: format!("{CAPTURE_MODS}+X"),
+            // ⌃⌥H on macOS, off ⌥⌘H ("Hide Others").
             hotkey_toggle_visibility: "WinAlt+H".into(),
-            hotkey_gallery: "CtrlAltShift+G".into(),
+            hotkey_gallery: format!("{CAPTURE_MODS}+G"),
             floating_in_taskbar: default_floating_in_taskbar(),
             dark_theme: default_dark_theme(),
             translate_target: default_translate_target(),
@@ -157,14 +169,14 @@ impl Settings {
         // The capture and gallery hotkeys moved off Ctrl+Shift for the same
         // reason (see `Default`): anyone still on the old defaults gets the new
         // ones, and a combination someone chose themselves is left alone.
-        for (field, old, new) in [
-            (&mut s.hotkey_snip, "CtrlShift+A", "CtrlAltShift+A"),
-            (&mut s.hotkey_snip_clip, "CtrlShift+C", "CtrlAltShift+C"),
-            (&mut s.hotkey_clip_only, "CtrlShift+X", "CtrlAltShift+X"),
-            (&mut s.hotkey_gallery, "CtrlShift+G", "CtrlAltShift+G"),
+        for (field, old, key) in [
+            (&mut s.hotkey_snip, "CtrlShift+A", 'A'),
+            (&mut s.hotkey_snip_clip, "CtrlShift+C", 'C'),
+            (&mut s.hotkey_clip_only, "CtrlShift+X", 'X'),
+            (&mut s.hotkey_gallery, "CtrlShift+G", 'G'),
         ] {
             if field == old {
-                *field = new.into();
+                *field = format!("{CAPTURE_MODS}+{key}");
             }
         }
         s
@@ -226,8 +238,10 @@ mod tests {
     #[test]
     fn defaults_stay_off_terminal_and_browser_shortcuts() {
         let s = Settings::default();
+        // On macOS ⌃⌥⇧ (see `CAPTURE_MODS`).
+        let mods = if cfg!(target_os = "macos") { "WinAltShift+" } else { "CtrlAltShift+" };
         for hotkey in [&s.hotkey_snip, &s.hotkey_snip_clip, &s.hotkey_clip_only, &s.hotkey_gallery] {
-            assert!(hotkey.starts_with("CtrlAltShift+"), "{hotkey}");
+            assert!(hotkey.starts_with(mods), "{hotkey}");
         }
     }
 
