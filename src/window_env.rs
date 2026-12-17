@@ -264,6 +264,79 @@ pub fn opaque_frame(native: &i_slint_backend_winit::winit::window::Window) {
     let _ = native;
 }
 
+/// Spread the snip overlay over the whole screen it is on, the menu bar and
+/// the Dock included, on the Space in front, and give it the keyboard.
+///
+/// Instead of fullscreen, on macOS: winit's fullscreen is the system's own,
+/// which moves the window to a Space of its own, so every snip slid the whole
+/// screen sideways to a new desktop and back again when it ended. A
+/// borderless window the size of the screen does without it. AlwaysOnTop
+/// (winit's "floating" level, 3) would leave the menu bar (24) and the Dock
+/// (20) over it, live over the frozen picture and taking the clicks along
+/// the edges, so the window goes to the pop-up menu level, 101, above both.
+/// It joins every Space, so it comes up on the one in front, over a
+/// fullscreen app too, rather than calling the user back to the Space it was
+/// first shown on (the window is kept between snips).
+///
+/// Call after every `show()`; nothing else may set the level afterwards
+/// (`keep_above` would put it back to 3).
+#[cfg(target_os = "macos")]
+pub fn cover_screen(native: &i_slint_backend_winit::winit::window::Window) {
+    use objc2::encode::{Encode, Encoding};
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Pair(f64, f64);
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct CgRect(Pair, Pair);
+    // CGRect { CGPoint origin; CGSize size; }, as AppKit declares it.
+    unsafe impl Encode for CgRect {
+        const ENCODING: Encoding = Encoding::Struct(
+            "CGRect",
+            &[
+                Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]),
+                Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING]),
+            ],
+        );
+    }
+    /// NSPopUpMenuWindowLevel.
+    const LEVEL: isize = 101;
+    /// NSWindowCollectionBehavior: CanJoinAllSpaces | Stationary |
+    /// IgnoresCycle | FullScreenAuxiliary.
+    const BEHAVIOUR: usize = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
+
+    let Ok(handle) = native.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+        return;
+    };
+    // SAFETY: `ns_view` is this window's live NSView, and winit hands it out
+    // on the main thread, where AppKit wants these calls. Every selector is
+    // NSWindow's or NSScreen's own, with AppKit's argument and return types.
+    unsafe {
+        let view = appkit.ns_view.as_ptr().cast::<AnyObject>();
+        let window: *mut AnyObject = msg_send![view, window];
+        if window.is_null() {
+            return;
+        }
+        let _: () = msg_send![window, setLevel: LEVEL];
+        let _: () = msg_send![window, setCollectionBehavior: BEHAVIOUR];
+        let screen: *mut AnyObject = msg_send![window, screen];
+        if !screen.is_null() {
+            let frame: CgRect = msg_send![screen, frame];
+            let _: () = msg_send![window, setFrame: frame, display: true];
+        }
+    }
+    // Esc reaches the overlay before any click, as when fullscreen brought
+    // Snipdeck to the front.
+    native.focus_window();
+}
+
 /// Put a just-shown always-on-top window above the others on X11. Call after
 /// every `show()` of a window whose `.slint` says `always-on-top`.
 ///

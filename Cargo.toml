@@ -146,6 +146,10 @@ libc = "0.2"
 # Without this line the next `cargo update` would quietly bring 0.10.1 back.
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "=0.10.0"
+# The snip overlay's window level and Spaces behaviour (window_env::
+# cover_screen), which winit has no call for. Already built for Slint's
+# winit backend and arboard.
+objc2 = "0.6"
 
 # Linux-only tray. Windows builds its tray natively on Shell_NotifyIconW (see
 # tray.rs) and pulls none of this in. tray-icon needs GTK initialised and a

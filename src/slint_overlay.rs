@@ -232,6 +232,10 @@ impl SlintOverlayManager {
         // Windows keeps the explicit rect: it is exact across a multi-monitor
         // virtual desktop, where fullscreen only ever covers one monitor.
         //
+        // macOS has no fullscreen either: there it is a Space of its own, and
+        // the screen slid sideways at both ends of every snip. The window is
+        // spread over its screen instead (`window_env::cover_screen`).
+        //
         // X11 could take the explicit rect alone, but it is asked to fullscreen
         // too: the size arithmetic is the part that went wrong, and letting the
         // compositor own it on every non-Windows path keeps one behaviour to
@@ -239,10 +243,25 @@ impl SlintOverlayManager {
         let backend = crate::window_env::caps().backend;
         win.window()
             .set_position(PhysicalPosition::new(area.x, area.y));
-        if backend != crate::window_env::Backend::Windows {
+        if backend != crate::window_env::Backend::Windows && cfg!(not(target_os = "macos")) {
             win.window().set_fullscreen(true);
         }
         win.show()?;
+        #[cfg(target_os = "macos")]
+        {
+            use i_slint_backend_winit::WinitWindowAccessor;
+            if win.window().with_winit_window(crate::window_env::cover_screen).is_none() {
+                // Not created yet: once the event loop has made it.
+                let weak = win.as_weak();
+                slint::Timer::single_shot(std::time::Duration::from_millis(30), move || {
+                    if let Some(w) = weak.upgrade() {
+                        let done = w.window().with_winit_window(crate::window_env::cover_screen);
+                        log::debug!("overlay: cover_screen deferred, applied={}", done.is_some());
+                    }
+                });
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
         crate::window_env::keep_above(&win);
         // Route Escape to the overlay's FocusScope so the overlay-driven
         // path can cancel without the global keyboard hook.
