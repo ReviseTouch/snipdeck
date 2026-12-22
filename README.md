@@ -19,7 +19,7 @@ OCR-index them, and search hundreds of screenshots from one dense gallery —
 all from a native Rust app with a [Slint](https://slint.dev) UI.
 
 ![platform](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?logo=windows&logoColor=white) ![release](https://img.shields.io/github/v/release/ReviseTouch/snipdeck?label=release)
-![linux](https://img.shields.io/badge/Linux-GNOME%20%C2%B7%20KDE%20%C2%B7%20X11%20%28beta%29-FCC624?logo=linux&logoColor=black) ![soon](https://img.shields.io/badge/macOS-on%20the%20way-lightgrey)
+![linux](https://img.shields.io/badge/Linux-GNOME%20%C2%B7%20KDE%20%C2%B7%20X11%20%28beta%29-FCC624?logo=linux&logoColor=black) ![soon](https://img.shields.io/badge/macOS-from%20source-lightgrey)
 ![built with](https://img.shields.io/badge/built%20with-Rust%20%2B%20Slint-orange?logo=rust&logoColor=white)
 ![languages](https://img.shields.io/badge/languages-23-success)
 ![license](https://img.shields.io/badge/license-MIT-green)
@@ -321,7 +321,10 @@ binary at build time (no runtime gettext dependency).
       and the toolbar, OCR, the colour picker; snips are neither placed nor
       kept on top (see below)
 
-- [ ] **macOS** — on the way
+- [~] **macOS** — builds and runs from source, no download yet: capture from the
+      hotkeys and the toolbar, snips placed where captured and kept on top, OCR,
+      the colour picker, a menu bar icon. macOS asks for the Screen Recording
+      permission. Retina and multi-monitor setups are untested
 - [ ] In-app settings window
 - [ ] More annotation tools (blur / pixelate, numbered step badges, move/edit shapes)
 
