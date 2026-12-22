@@ -20,10 +20,10 @@ pub struct ColorPicker {
     active: bool,
     /// Last sampled centre colour, used as a fallback if the final read fails.
     last: [u8; 3],
-    /// Linux: the desktop portal's answer, once it has one. `Ok(None)` is the
-    /// user dismissing the portal's picker.
-    #[cfg(target_os = "linux")]
-    portal: Option<crossbeam_channel::Receiver<Result<Option<[u8; 3]>, String>>>,
+    /// The system picker's answer, once it has one: the desktop portal's on
+    /// Linux, `NSColorSampler`'s on macOS. `Ok(None)` is the user dismissing it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    system: Option<crossbeam_channel::Receiver<Result<Option<[u8; 3]>, String>>>,
 }
 
 impl ColorPicker {
@@ -33,8 +33,8 @@ impl ColorPicker {
             result: None,
             active: false,
             last: [0, 0, 0],
-            #[cfg(target_os = "linux")]
-            portal: None,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            system: None,
         }
     }
 
@@ -48,8 +48,8 @@ impl ColorPicker {
     /// shows the desktop's own picker (GNOME's is its screenshot UI) and hands
     /// back the colour; [`ColorPicker::poll`] shows it when it arrives.
     #[cfg(target_os = "linux")]
-    pub fn pick_via_portal(&mut self) {
-        if self.portal.is_some() {
+    pub fn pick_via_system(&mut self) {
+        if self.system.is_some() {
             return; // already asking
         }
         log::info!("color picker: asking the desktop portal");
@@ -74,16 +74,33 @@ impl ColorPicker {
                 crate::pump::wake();
             });
         if spawned.is_ok() {
-            self.portal = Some(rx);
+            self.system = Some(rx);
         }
     }
 
-    /// Linux: show the portal's colour if it has answered. `Some(Err)` is a
+    /// macOS: the system's own loupe. The one below waits for a click from the
+    /// global pointer hook, which macOS builds do not have either (see
+    /// `mouse_trigger`), so the picker only ever said it was unavailable.
+    #[cfg(target_os = "macos")]
+    pub fn pick_via_system(&mut self) {
+        if self.system.is_some() {
+            return; // already up
+        }
+        log::info!("color picker: showing the macOS colour sampler");
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        crate::macos::pick_color(move |rgb| {
+            let _ = tx.try_send(Ok(rgb));
+            crate::pump::wake();
+        });
+        self.system = Some(rx);
+    }
+
+    /// Show the system picker's colour if it has answered. `Some(Err)` is a
     /// failure worth telling the user about; a dismissed picker is not.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn poll(&mut self) -> Option<Result<(), String>> {
-        let answer = self.portal.as_ref()?.try_recv().ok()?;
-        self.portal = None;
+        let answer = self.system.as_ref()?.try_recv().ok()?;
+        self.system = None;
         match answer {
             Ok(Some(rgb)) => {
                 let (hex, rgbs) = (crate::color::hex(rgb), crate::color::rgb_str(rgb));
@@ -91,8 +108,10 @@ impl ColorPicker {
                     log::warn!("copy picked hex failed: {e}");
                 }
                 log::info!("color picked: {hex} {rgbs}");
-                // Wayland ignores the position; the compositor places it.
-                self.show_result(rgb, &hex, &rgbs, 0, 0);
+                // Beside the pointer, still where it picked. Wayland ignores
+                // the position; the compositor places it.
+                let (x, y) = crate::screen::cursor_px().unwrap_or((0, 0));
+                self.show_result(rgb, &hex, &rgbs, x, y);
                 Some(Ok(()))
             }
             Ok(None) => None,
@@ -105,7 +124,7 @@ impl ColorPicker {
     }
 
     /// Enter pick mode: show the loupe and arm the hook so the next click grabs.
-    #[cfg_attr(target_os = "linux", allow(dead_code))] // hook-driven; Linux picks through the portal
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))] // hook-driven; the others pick through the system
     pub fn begin(&mut self) {
         if self.loupe.is_none() {
             match LoupeWindow::new() {
@@ -222,8 +241,7 @@ impl ColorPicker {
             w.set_hex(hex.into());
             w.set_rgb(rgbs.into());
             w.set_swatch(slint::Color::from_rgb_u8(rgb[0], rgb[1], rgb[2]));
-            w.window()
-                .set_position(slint::PhysicalPosition::new(cx + 18, cy + 18));
+            crate::screen::place(w.window(), (cx + 18, cy + 18), None);
             let _ = w.show();
             crate::window_env::keep_above(w);
         }

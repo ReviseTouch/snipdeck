@@ -88,7 +88,14 @@ fn status_notifier_host_present() -> bool {
     present
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+/// On macOS the menu bar icon and the Dock icon both bring the window back
+/// (see `macos::install_menu_bar`).
+#[cfg(target_os = "macos")]
+pub fn can_hide_to_tray() -> bool {
+    crate::macos::menu_bar_ready()
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 pub fn can_hide_to_tray() -> bool {
     false
 }
@@ -117,7 +124,14 @@ pub fn start() -> TrayService {
     {
         std::thread::spawn(move || linux::run(tx));
     }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    // On this thread, not one of its own: AppKit takes status items from the
+    // main thread only, and only once the application has finished launching,
+    // which it has by the event loop's first turn.
+    #[cfg(target_os = "macos")]
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+        crate::macos::install_menu_bar(tx.clone());
+    });
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     {
         let _ = tx;
     }
@@ -141,7 +155,12 @@ pub fn focus_main_window() {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+pub fn focus_main_window() {
+    crate::macos::focus_main_window();
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn focus_main_window() {}
 
 /// Whether the main window currently exists, is visible, and is NOT minimized

@@ -71,7 +71,7 @@ struct Shared {
 /// A compositor is under no obligation to send a motion event for a pointer
 /// that is not moving, so this cannot be waited on indefinitely — but it is
 /// long enough that in practice the panel lands at the cursor.
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
 const ANCHOR_GRACE: std::time::Duration = std::time::Duration::from_millis(120);
 
 pub struct ContextMenuManager {

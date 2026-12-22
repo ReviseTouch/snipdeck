@@ -36,19 +36,35 @@ pub fn share_system(_img: &image::RgbaImage) -> anyhow::Result<()> {
     anyhow::bail!("the system share sheet is Windows-only — use Mail or Save instead")
 }
 
-#[cfg(not(target_os = "windows"))]
+/// Mail, by its bundle id: opening an image with it starts a new message with
+/// the image attached. macOS has no way to ask for "the default mail client,
+/// with an attachment" short of the share sheet.
+#[cfg(target_os = "macos")]
+pub fn share_mail(img: &image::RgbaImage) -> anyhow::Result<()> {
+    unix::spawn_with("open", &["-b", "com.apple.mail"], img)
+}
+
+/// The user's own choice of application for a PNG; Preview, with its markup
+/// tools, unless they changed it.
+#[cfg(target_os = "macos")]
+pub fn open_in_editor(img: &image::RgbaImage) -> anyhow::Result<()> {
+    unix::spawn_with("open", &[], img)
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn share_mail(img: &image::RgbaImage) -> anyhow::Result<()> {
     unix::spawn_with("xdg-email", &["--attach"], img)
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn open_in_editor(img: &image::RgbaImage) -> anyhow::Result<()> {
     unix::spawn_with("xdg-open", &[], img)
 }
 
-/// Off Windows both paths reduce to "write a PNG, hand the path to an
-/// xdg-utils helper". The helper resolves the user's actual mail client /
-/// image viewer, so we don't have to guess at desktop environments.
+/// Off Windows both paths reduce to "write a PNG, hand the path to the
+/// desktop's opener" — `open` on macOS, an xdg-utils helper on Linux. It
+/// resolves the user's actual mail client / image viewer, so we don't have to
+/// guess at desktop environments.
 #[cfg(not(target_os = "windows"))]
 pub use unix::spawn_detached;
 
@@ -120,8 +136,13 @@ mod unix {
         let path = temp_png(img)?;
         let mut command = Command::new(program);
         command.args(args).arg(&path);
-        spawn_detached(command)
-            .with_context(|| format!("could not run {program} — install xdg-utils"))
+        spawn_detached(command).with_context(|| {
+            if cfg!(target_os = "macos") {
+                format!("could not run {program}")
+            } else {
+                format!("could not run {program} — install xdg-utils")
+            }
+        })
     }
 
     /// Start a helper and leave it to run, reaping it when it exits.

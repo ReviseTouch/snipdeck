@@ -20,7 +20,11 @@ pub fn capture_at_point(x: i32, y: i32) -> Option<WindowInfo> {
     {
         imp_windows::capture_at_point(x, y).or_else(|| capture_with_xcap(x, y))
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        imp_macos::capture_at_point(x, y)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         capture_with_xcap(x, y)
     }
@@ -59,6 +63,7 @@ pub fn selection_confidence(window: ScreenRect, selection: ScreenRect) -> f32 {
 ///   which is on top, and the first was simply the oldest.
 /// - On Wayland it holds only XWayland windows, and the window actually
 ///   under the point may not be in it at all.
+#[cfg(not(target_os = "macos"))]
 fn capture_with_xcap(x: i32, y: i32) -> Option<WindowInfo> {
     #[cfg(target_os = "linux")]
     if crate::window_env::caps().backend == crate::window_env::Backend::Wayland {
@@ -94,6 +99,7 @@ fn capture_with_xcap(x: i32, y: i32) -> Option<WindowInfo> {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn window_from_xcap(window: xcap::Window) -> WindowInfo {
     #[cfg(target_os = "windows")]
     let pid = Some(window.process_id());
@@ -148,6 +154,138 @@ fn non_empty(value: &str) -> Option<String> {
         None
     } else {
         Some(value.to_string())
+    }
+}
+
+/// The window under a point, from the window server's own list.
+///
+/// Not through xcap: it leaves out the owner's process id, so Snipdeck's own
+/// overlay, which is over everything by the time this is asked, could not be
+/// told apart. Snips were filed under "SnipdeckOverlay", or — with a second
+/// window under the point — under nothing at all.
+#[cfg(target_os = "macos")]
+mod imp_macos {
+    use objc2::rc::{autoreleasepool, Retained};
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::{ns_string, NSArray, NSDictionary, NSNumber, NSString};
+
+    use super::{non_empty, rect_contains, WindowInfo};
+    use crate::snip::ScreenRect;
+
+    type Entry = NSDictionary<NSString, AnyObject>;
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> *mut NSArray<Entry>;
+    }
+
+    /// kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements.
+    const ON_SCREEN: u32 = (1 << 0) | (1 << 4);
+
+    pub fn capture_at_point(x: i32, y: i32) -> Option<WindowInfo> {
+        // The point is in the app's pixels, the list in points: apart by the
+        // display's scale (see `screen::scale_at`).
+        let scale = crate::screen::scale_at(x, y).unwrap_or(1.0);
+        let at = ((x as f32 / scale) as i32, (y as f32 / scale) as i32);
+        autoreleasepool(|_| {
+            // SAFETY: a "Copy" function: the array is ours to release, which
+            // `Retained` does. CFArray, CFDictionary and CFString are NSArray,
+            // NSDictionary and NSString, toll-free bridged.
+            let list = unsafe { Retained::from_raw(CGWindowListCopyWindowInfo(ON_SCREEN, 0)) }?;
+            // Front to back, so the first hit is the window on top.
+            list.iter().find_map(|w| window_at(&w, at, scale))
+        })
+    }
+
+    /// `w` as a [`WindowInfo`], if it is an ordinary window of another
+    /// application with the point on it.
+    fn window_at(w: &Entry, at: (i32, i32), scale: f32) -> Option<WindowInfo> {
+        // Layer 0 is where application windows live; the menu bar, the Dock
+        // and every kind of overlay are above it.
+        if number(w, ns_string!("kCGWindowLayer"))?.as_i64() != 0 {
+            return None;
+        }
+        let pid = number(w, ns_string!("kCGWindowOwnerPID"))?.as_u32();
+        if pid == std::process::id() {
+            return None;
+        }
+        if number(w, ns_string!("kCGWindowAlpha")).is_some_and(|a| a.as_f64() <= 0.0) {
+            return None;
+        }
+        let bounds = w.objectForKey(ns_string!("kCGWindowBounds"))?;
+        // SAFETY: the window server's documented type for this key: a
+        // dictionary of numbers keyed by strings.
+        let bounds = unsafe { &*(Retained::as_ptr(&bounds).cast::<Entry>()) };
+        let side = |key: &NSString| number(bounds, key).map(|n| n.as_f64() as f32);
+        let (left, top) = (side(ns_string!("X"))?, side(ns_string!("Y"))?);
+        let (w_pt, h_pt) = (side(ns_string!("Width"))?, side(ns_string!("Height"))?);
+        if !rect_contains(left as i32, top as i32, w_pt as u32, h_pt as u32, at.0, at.1) {
+            return None;
+        }
+
+        let exe_path = exe_path(pid);
+        let process_name = exe_path
+            .as_deref()
+            .and_then(|p| std::path::Path::new(p).file_name())
+            .map(|n| n.to_string_lossy().into_owned());
+        let text = |key: &NSString| {
+            let value = w.objectForKey(key)?;
+            non_empty(&value.downcast_ref::<NSString>()?.to_string())
+        };
+        // Back in the app's pixels, to be compared with the selection.
+        let px = |v: f32| (v * scale).round();
+        Some(WindowInfo {
+            platform: std::env::consts::OS.to_string(),
+            window_id: number(w, ns_string!("kCGWindowNumber"))?.to_string(),
+            // Only with the Screen Recording permission; the application's
+            // name comes either way.
+            title: text(ns_string!("kCGWindowName")),
+            app_name: text(ns_string!("kCGWindowOwnerName")),
+            process_name,
+            pid: Some(pid),
+            exe_path,
+            bounds: ScreenRect::new(
+                px(left) as i32,
+                px(top) as i32,
+                px(w_pt) as u32,
+                px(h_pt) as u32,
+            ),
+            confidence: 0.55,
+        })
+    }
+
+    fn number(w: &Entry, key: &NSString) -> Option<Retained<NSNumber>> {
+        w.objectForKey(key)?.downcast::<NSNumber>().ok()
+    }
+
+    fn exe_path(pid: u32) -> Option<String> {
+        let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        // SAFETY: writes at most the given length into the buffer and returns
+        // how much of it is the path, or 0 and below on failure.
+        let len = unsafe { libc::proc_pidpath(pid as i32, buf.as_mut_ptr().cast(), buf.len() as u32) };
+        buf.truncate(usize::try_from(len).ok().filter(|n| *n > 0)?);
+        String::from_utf8(buf).ok()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        /// Whatever is on this screen, or nothing on a CI runner: the lookup
+        /// must read the list without tripping over an entry.
+        #[test]
+        fn the_window_list_reads_everywhere_on_the_screen() {
+            for (x, y) in [(0, 0), (300, 300), (800, 500), (-5000, -5000)] {
+                if let Some(w) = super::capture_at_point(x, y) {
+                    assert_ne!(w.pid, Some(std::process::id()));
+                    assert!(w.bounds.w > 0 && w.bounds.h > 0);
+                }
+            }
+        }
+
+        #[test]
+        fn a_process_names_its_own_executable() {
+            let path = super::exe_path(std::process::id()).expect("our own path");
+            assert!(std::path::Path::new(&path).exists());
+        }
     }
 }
 

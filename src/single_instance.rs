@@ -35,10 +35,10 @@ pub fn acquire_after_handoff() -> bool {
 /// included — so, like the Windows mutex and unlike a PID file, a stale
 /// lock can never wedge the app.
 ///
-/// Unlike Windows we do NOT raise the running instance's window: doing that
-/// portably needs a D-Bus activation service we don't ship. The duplicate
-/// just logs and exits, which is the part that actually matters — two
-/// copies writing the same SQLite gallery is the bug being prevented.
+/// Raising the running instance's window is the caller's part here, unlike on
+/// Windows: `main` asks for it over the session bus on Linux and with a
+/// distributed notification on macOS. The guard itself only keeps two copies
+/// from writing the same SQLite gallery.
 #[cfg(not(target_os = "windows"))]
 mod unix {
     use std::fs::OpenOptions;

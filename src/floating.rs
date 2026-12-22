@@ -99,7 +99,7 @@ impl FloatingManager {
             .unwrap_or((snip.area.x - 3, snip.area.y - 3));
 
         // Sized with the scale of the monitor the snip opens on, where that
-        // can be asked (Windows), not the main window's: see
+        // can be asked (Windows, macOS), not the main window's: see
         // `screen::scale_at`.
         let centre = (
             pos.0 + (snip.area.w / 2) as i32,
@@ -186,8 +186,7 @@ impl FloatingManager {
         } else {
             log::info!("absolute_position=true; title stays the bare marker");
         }
-        win.window()
-            .set_position(PhysicalPosition::new(pos.0, pos.1));
+        crate::screen::place(win.window(), pos, Some(sf));
         crate::window_tamer::configure_floating_window(win.window(), settings.floating_in_taskbar);
 
         // Wire callbacks.
@@ -236,6 +235,24 @@ impl FloatingManager {
                 if shared_drag.borrow_mut().moved_snips.insert(snip_id) && !c.get_cropping() {
                     c.set_show_handles(false);
                 }
+            });
+        }
+
+        // Where the system moves the window, only the window's own events say
+        // where it went. Without them a moved snip was never written down, and
+        // opened again at the place it had been taken from.
+        #[cfg(not(target_os = "windows"))]
+        {
+            use i_slint_backend_winit::{winit::event::WindowEvent, EventResult, WinitWindowAccessor};
+            let shared = self.shared.clone();
+            let handed_over = handed_over.clone();
+            win.window().on_winit_window_event(move |window, event| {
+                if handed_over.get() && matches!(event, WindowEvent::Moved(_)) {
+                    let pos = window.position();
+                    shared.borrow_mut().pending_pos_writes.insert(snip_id, (pos.x, pos.y));
+                    crate::pump::wake();
+                }
+                EventResult::Propagate
             });
         }
 

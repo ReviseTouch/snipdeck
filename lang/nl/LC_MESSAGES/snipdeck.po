@@ -684,3 +684,6 @@ msgstr "De uploadlimiet van Imgur is bereikt (HTTP 429). Probeer het later opnie
 
 msgid "The gallery could not be read. Your snips are still on disk — restart Snipdeck."
 msgstr "De galerij kon niet worden gelezen. Je snips staan nog op de schijf — start Snipdeck opnieuw."
+
+msgid "Snipdeck needs the Screen Recording permission. Allow it in System Settings, under Privacy & Security, then start Snipdeck again."
+msgstr "Snipdeck heeft toestemming voor schermopname nodig. Sta dit toe in Systeeminstellingen, onder Privacy en beveiliging, en start Snipdeck daarna opnieuw."

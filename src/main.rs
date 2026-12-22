@@ -31,6 +31,9 @@ mod pipewire_dl;
 /// `global-hotkey` backend and never reaches for the portal.
 #[cfg(target_os = "linux")]
 mod portal_hotkeys;
+/// The menu bar icon, the Dock, the Screen Recording permission.
+#[cfg(target_os = "macos")]
+mod macos;
 mod pump;
 /// Enables the GNOME extension or the KWin script a package installed.
 #[cfg(target_os = "linux")]
@@ -132,6 +135,13 @@ fn action_arg() -> Option<String> {
 
 fn main() -> Result<(), slint::PlatformError> {
     install_crash_log();
+
+    // Started by the running Snipdeck to read one picture (`ocr::extract_text`):
+    // no window, no lock, no log.
+    #[cfg(target_os = "macos")]
+    if let Some(code) = ocr::run_as_helper() {
+        std::process::exit(code);
+    }
 
     // FIRST, before anything that might want to explain itself.
     //
@@ -302,6 +312,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
             }
         }
+        #[cfg(target_os = "macos")]
+        macos::show_running_instance();
         return Ok(());
     }
 
@@ -324,6 +336,8 @@ fn main() -> Result<(), slint::PlatformError> {
     atomic_file::sweep(&paths::images_dir());
     atomic_file::sweep(&paths::thumbs_dir());
     autostart::refresh();
+    #[cfg(target_os = "macos")]
+    ocr::warm_up();
     // SNIPDECK_NO_DESKTOP_HELPER: tests and the screenshot harness run the
     // app against a desktop whose settings are not theirs to change.
     #[cfg(target_os = "linux")]

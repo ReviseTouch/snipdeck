@@ -684,3 +684,6 @@ msgstr "Imgur-এর আপলোড সীমা পূর্ণ হয়ে�
 
 msgid "The gallery could not be read. Your snips are still on disk — restart Snipdeck."
 msgstr "গ্যালারি পড়া যায়নি। আপনার স্নিপগুলো এখনও ডিস্কে আছে — Snipdeck আবার চালু করুন।"
+
+msgid "Snipdeck needs the Screen Recording permission. Allow it in System Settings, under Privacy & Security, then start Snipdeck again."
+msgstr "Snipdeck-এর স্ক্রিন রেকর্ডিং অনুমতি প্রয়োজন। সিস্টেম সেটিংসে গোপনীয়তা ও নিরাপত্তার অধীনে এটি অনুমোদন করুন, তারপর Snipdeck আবার চালু করুন।"

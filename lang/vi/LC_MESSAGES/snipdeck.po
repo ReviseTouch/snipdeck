@@ -684,3 +684,6 @@ msgstr "Đã đạt giới hạn tải lên của Imgur (HTTP 429). Hãy thử l
 
 msgid "The gallery could not be read. Your snips are still on disk — restart Snipdeck."
 msgstr "Không đọc được thư viện. Các snip của bạn vẫn còn trên đĩa — hãy khởi động lại Snipdeck."
+
+msgid "Snipdeck needs the Screen Recording permission. Allow it in System Settings, under Privacy & Security, then start Snipdeck again."
+msgstr "Snipdeck cần quyền Ghi màn hình. Hãy cho phép trong Cài đặt hệ thống, mục Quyền riêng tư & Bảo mật, rồi khởi động lại Snipdeck."

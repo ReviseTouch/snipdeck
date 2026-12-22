@@ -690,3 +690,6 @@ msgstr "Imgur yükleme sınırına ulaşıldı (HTTP 429). Daha sonra yeniden de
 
 msgid "The gallery could not be read. Your snips are still on disk — restart Snipdeck."
 msgstr "Galeri okunamadı. Snip'lerin hâlâ diskte — Snipdeck'i yeniden başlat."
+
+msgid "Snipdeck needs the Screen Recording permission. Allow it in System Settings, under Privacy & Security, then start Snipdeck again."
+msgstr "Snipdeck'in Ekran Kaydı iznine ihtiyacı var. Sistem Ayarları'nda Gizlilik ve Güvenlik altından izin ver, sonra Snipdeck'i yeniden başlat."

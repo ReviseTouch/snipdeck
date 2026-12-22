@@ -684,3 +684,6 @@ msgstr "Imgur की अपलोड सीमा पूरी हो गई ह
 
 msgid "The gallery could not be read. Your snips are still on disk — restart Snipdeck."
 msgstr "गैलरी पढ़ी नहीं जा सकी। आपके स्निप अब भी डिस्क पर हैं — Snipdeck को फिर से शुरू करें।"
+
+msgid "Snipdeck needs the Screen Recording permission. Allow it in System Settings, under Privacy & Security, then start Snipdeck again."
+msgstr "Snipdeck को स्क्रीन रिकॉर्डिंग की अनुमति चाहिए। सिस्टम सेटिंग्स में गोपनीयता और सुरक्षा के अंतर्गत इसकी अनुमति दें, फिर Snipdeck को दोबारा शुरू करें।"
