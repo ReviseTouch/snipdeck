@@ -640,8 +640,8 @@ impl AppState {
         if self.color_picker.is_active() {
             self.color_picker.update();
         }
-        // Linux: the portal's colour, once it answers.
-        #[cfg(target_os = "linux")]
+        // The system picker's colour, once it answers.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(Err(e)) = self.color_picker.poll() {
             self.last_error = Some(t1("Colour picker unavailable: {e}", "{e}", &e));
         }

@@ -684,3 +684,6 @@ msgstr "Imgur کی اپ لوڈ حد پوری ہو گئی ہے (HTTP 429)۔ بع�
 
 msgid "The gallery could not be read. Your snips are still on disk — restart Snipdeck."
 msgstr "گیلری پڑھی نہیں جا سکی۔ آپ کے اسنپ اب بھی ڈسک پر ہیں — Snipdeck دوبارہ شروع کریں۔"
+
+msgid "Snipdeck needs the Screen Recording permission. Allow it in System Settings, under Privacy & Security, then start Snipdeck again."
+msgstr "Snipdeck کو اسکرین ریکارڈنگ کی اجازت درکار ہے۔ سسٹم سیٹنگز میں رازداری اور سیکیورٹی کے تحت اجازت دیں، پھر Snipdeck کو دوبارہ شروع کریں۔"

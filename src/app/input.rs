@@ -266,6 +266,18 @@ impl AppState {
             ));
             return;
         }
+        // Without the Screen Recording permission macOS does not refuse the
+        // capture, it leaves the other applications' windows out of it. Said
+        // before the window hides, and in it: a shortcut pressed with the
+        // gallery closed would otherwise do nothing anyone could see.
+        #[cfg(target_os = "macos")]
+        if !crate::macos::screen_capture_allowed() {
+            self.last_error = Some(t(
+                "Snipdeck needs the Screen Recording permission. Allow it in System Settings, under Privacy & Security, then start Snipdeck again.",
+            ));
+            self.pending_show_main = true;
+            return;
+        }
         // Arm a one-shot region drag: the next left-button drag starts a snip
         // with NO modifier held, routed the way the matching Win+drag would.
         self.armed_routing = Some((to_clip, keep_float, to_gallery));
@@ -287,6 +299,12 @@ impl AppState {
                 pos.y + size.height as i32 / 2,
             )
         };
+        // macOS does tell where the pointer is, and that is the screen the
+        // user is working on: a shortcut pressed on the second monitor froze
+        // the one the gallery was on, or the main one with the gallery closed.
+        // In the points `capture_at` compares with.
+        #[cfg(target_os = "macos")]
+        let centre = crate::macos::cursor_point().unwrap_or(centre);
 
         // Hide Snipdeck's own window so it is neither captured in the shot nor
         // in the way of the region the user wants. It comes back when the snip
@@ -368,15 +386,15 @@ impl AppState {
     /// Start the colour picker — from the toolbar, which hides the main window
     /// while picking (`hide`), or from a snip's menu, which leaves it be.
     pub(crate) fn start_color_pick(&mut self, hide: Option<&MainWindow>) {
-        // Linux has no pointer hook and no way to read the screen under the
-        // cursor; the desktop portal does the picking (see `ColorPicker`).
-        #[cfg(target_os = "linux")]
+        // Neither Linux nor macOS has the pointer hook; the system does the
+        // picking there (see `ColorPicker`).
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             let _ = hide;
-            self.color_picker.pick_via_portal();
+            self.color_picker.pick_via_system();
             self.last_error = None;
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
             // Both the pick and its Esc arrive as events from the pointer hook.
             // With no hook there is no pick and no cancel — and the toolbar path

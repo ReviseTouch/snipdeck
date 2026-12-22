@@ -91,7 +91,7 @@ pub struct Caps {
     ///
     /// So: window management follows how the client connects; global shortcuts
     /// follow what the compositor is.
-    #[cfg_attr(target_os = "windows", allow(dead_code))]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub session_is_wayland: bool,
 
 }
@@ -169,6 +169,12 @@ fn detect() -> Caps {
 
 #[cfg(not(target_os = "windows"))]
 fn detect_backend() -> Backend {
+    // A Mac has neither, whatever the environment says: XQuartz sets DISPLAY
+    // for every program in the session, and Snipdeck took itself for an X11
+    // client there.
+    if cfg!(target_os = "macos") {
+        return Backend::Unknown;
+    }
     // WAYLAND_DISPLAY is the deciding signal, not XDG_SESSION_TYPE: a client
     // launched with WAYLAND_DISPLAY unset inside a Wayland session talks X11
     // through XWayland and gets X11 semantics, which is exactly what we must

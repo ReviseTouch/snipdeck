@@ -37,8 +37,8 @@ pub fn primary_logical_size() -> Option<(u32, u32)> {
 }
 
 /// Scale factor of the monitor under a physical screen point, as Windows
-/// reports it to a per-monitor-aware process. `None` off Windows, and when
-/// the lookup fails.
+/// reports it to a per-monitor-aware process. `None` when the lookup fails,
+/// and on Linux.
 ///
 /// The app's own scale factor is the main window's — that of the monitor the
 /// main window is on. A window opened on a monitor of another scale and sized
@@ -126,9 +126,123 @@ pub fn fit_popup(click: (i32, i32), size: (i32, i32), work: (i32, i32, i32, i32)
     )
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn scale_at(_x: i32, _y: i32) -> Option<f32> {
     None
+}
+
+/// macOS: the scale of the display a point in the app's pixels is on.
+///
+/// macOS lays displays out in points, one plane for all of them. The app's
+/// screen coordinates are pixels: a display's points times its own scale, the
+/// grid `capture::normalise_to_image` puts a capture on and winit reports
+/// window positions in. This is the way back.
+#[cfg(target_os = "macos")]
+pub fn scale_at(x: i32, y: i32) -> Option<f32> {
+    scale_among(&displays(), (x, y), crate::macos::cursor_point())
+}
+
+/// A display in points, and its pixels per point.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy, Debug)]
+struct Display {
+    x: i32,
+    y: i32,
+    w: u32,
+    h: u32,
+    scale: f32,
+}
+
+#[cfg(target_os = "macos")]
+impl Display {
+    /// Is a point in points on it?
+    fn has(&self, (x, y): (i32, i32)) -> bool {
+        x >= self.x && x < self.x + self.w as i32 && y >= self.y && y < self.y + self.h as i32
+    }
+
+    /// Is a point in its own pixels on it? A border's width outside still
+    /// counts: a floating snip's frame starts 3 px before the snip does.
+    fn has_px(&self, (x, y): (i32, i32)) -> bool {
+        const FRAME: f32 = 3.0;
+        let at = |v: i32| v as f32 * self.scale;
+        let (x, y) = (x as f32, y as f32);
+        x >= at(self.x) - FRAME
+            && x < at(self.x + self.w as i32)
+            && y >= at(self.y) - FRAME
+            && y < at(self.y + self.h as i32)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn displays() -> Vec<Display> {
+    xcap::Monitor::all()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| Display {
+            x: m.x(),
+            y: m.y(),
+            w: m.width(),
+            h: m.height(),
+            scale: m.scale_factor(),
+        })
+        .collect()
+}
+
+/// [`scale_at`], on a given layout. With displays of different scales the
+/// pixel grids overlap — a 2x laptop screen's right half and the 1x monitor
+/// beside it share their numbers — so where two displays claim the point, the
+/// one with the pointer on it wins: a snip opens where its drag just ended.
+#[cfg(target_os = "macos")]
+fn scale_among(
+    displays: &[Display],
+    at: (i32, i32),
+    pointer: Option<(i32, i32)>,
+) -> Option<f32> {
+    let claims: Vec<&Display> = displays.iter().filter(|d| d.has_px(at)).collect();
+    claims
+        .iter()
+        .find(|d| pointer.is_some_and(|p| d.has(p)))
+        .or(claims.first())
+        .map(|d| d.scale)
+        .filter(|s| *s > 0.001)
+}
+
+/// The pointer in the app's pixels, on the display it is on. Answers on macOS
+/// only: Wayland tells nobody, and Windows has its own lookup in `loupe`.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn cursor_px() -> Option<(i32, i32)> {
+    #[cfg(target_os = "macos")]
+    {
+        let at = crate::macos::cursor_point()?;
+        let scale = displays().iter().find(|d| d.has(at)).map_or(1.0, |d| d.scale);
+        let px = |v: i32| (v as f32 * scale).round() as i32;
+        Some((px(at.0), px(at.1)))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        None
+    }
+}
+
+/// Put a window that is about to be shown at a point in the app's pixels.
+/// `scale` is that of the monitor the point is on, where the caller knows it.
+///
+/// Everywhere but on macOS this is `set_position`. There winit turns pixels
+/// into points with the scale of the display the window is on *now* — for a
+/// new window the main one — so one meant for a display of another scale was
+/// put half or twice as far out, often on the wrong display. Handed over in
+/// points, the place needs no scale.
+pub fn place(window: &slint::Window, at: (i32, i32), scale: Option<f32>) {
+    #[cfg(target_os = "macos")]
+    if let Some(scale) = scale.or_else(|| scale_at(at.0, at.1)) {
+        window.set_position(slint::LogicalPosition::new(
+            at.0 as f32 / scale,
+            at.1 as f32 / scale,
+        ));
+        return;
+    }
+    let _ = scale;
+    window.set_position(slint::PhysicalPosition::new(at.0, at.1));
 }
 
 #[cfg(test)]
@@ -157,6 +271,38 @@ mod tests {
             fit_popup((-50, 10), (300, 400), (-1920, 0, 0, 1080)),
             (-350, 10)
         );
+    }
+
+    /// A 2x laptop screen with a 1x monitor to its right.
+    #[cfg(target_os = "macos")]
+    const MIXED: [Display; 2] = [
+        Display { x: 0, y: 0, w: 1512, h: 982, scale: 2.0 },
+        Display { x: 1512, y: 0, w: 1920, h: 1080, scale: 1.0 },
+    ];
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_point_only_one_display_has_gets_its_scale() {
+        assert_eq!(scale_among(&MIXED, (100, 100), None), Some(2.0));
+        assert_eq!(scale_among(&MIXED, (3300, 500), None), Some(1.0));
+        // The pointer being elsewhere does not change that.
+        assert_eq!(scale_among(&MIXED, (100, 100), Some((2000, 500))), Some(2.0));
+        assert_eq!(scale_among(&MIXED, (9000, 9000), None), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn where_two_pixel_grids_overlap_the_pointer_decides() {
+        // 2000 px is the laptop's point 1000 and the monitor's point 2000.
+        assert_eq!(scale_among(&MIXED, (2000, 500), Some((1000, 250))), Some(2.0));
+        assert_eq!(scale_among(&MIXED, (2000, 500), Some((2000, 500))), Some(1.0));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_snip_from_the_very_corner_keeps_its_display() {
+        // Its frame starts 3 px outside the screen.
+        assert_eq!(scale_among(&MIXED[1..], (1509, -3), None), Some(1.0));
     }
 
     /// Not an assertion about this machine — just that the helper answers

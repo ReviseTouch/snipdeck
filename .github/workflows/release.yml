@@ -1,6 +1,6 @@
 name: Build & Release
 
-# Builds and tests Snipdeck for Windows x64 and Linux x64 on every push and PR
+# Builds and tests Snipdeck for Windows x64, Linux x64 and macOS on every push and PR
 # (so breakage is caught early), audits the dependencies, and — when a `v*` tag
 # is pushed — publishes both builds and their SHA256 checksums as a GitHub
 # Release.
@@ -16,7 +16,8 @@ name: Build & Release
 # windows, staying out of the window list — is documented in the README rather
 # than pretended away.
 #
-# macOS remains unbuilt: its OCR backend is still a stub.
+# macOS is built and tested here, and not released yet: there is no signed app
+# bundle to ship.
 on:
   push:
     # Feature branches too, not just main. Work here lands on a long-lived
@@ -160,6 +161,39 @@ jobs:
 
       - name: Run tests
         run: cargo test --release --locked
+
+  # Built and tested, not packaged. Without this job a change that broke the
+  # Mac build showed only when somebody next compiled it on one. Debug, unlike
+  # the jobs above: nothing from here is shipped, and it is done sooner.
+  macos:
+    name: macOS arm64
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The version pinned in rust-toolchain.toml, the one place it is named.
+      - name: Read the pinned Rust version
+        id: rust
+        shell: bash
+        run: |
+          v="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
+          test -n "$v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067 # master, 2026-10-01
+        with:
+          toolchain: ${{ steps.rust.outputs.version }}
+
+      - name: Cache cargo registry + build
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+
+      - name: Build
+        run: cargo build --locked
+
+      - name: Run tests
+        run: cargo test --locked
 
   # The released Linux build: compiled in the Debian 11 image
   # (packaging/linux/Containerfile.release) for a glibc 2.30 floor, lower than

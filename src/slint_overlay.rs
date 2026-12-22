@@ -12,7 +12,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use slint::{Color, ComponentHandle, Image, PhysicalPosition, Rgba8Pixel, SharedPixelBuffer};
+use slint::{Color, ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
 
 use crate::mouse_trigger::{ModifierSet, MouseTriggerEvent};
 use crate::snip::ScreenRect;
@@ -155,8 +155,8 @@ impl SlintOverlayManager {
         scale_factor: f32,
         frozen: Option<&image::RgbaImage>,
     ) -> Result<(), slint::PlatformError> {
-        // The monitor's own scale where it can be asked (Windows), not the
-        // main window's: see `screen::scale_at`.
+        // The monitor's own scale where it can be asked (Windows, macOS), not
+        // the main window's: see `screen::scale_at`.
         let centre = (area.x + (area.w / 2) as i32, area.y + (area.h / 2) as i32);
         let scale_factor = crate::screen::scale_at(centre.0, centre.1).unwrap_or(scale_factor);
         self.scale_factor = if scale_factor > 0.001 {
@@ -244,8 +244,7 @@ impl SlintOverlayManager {
         // compositor own it on every non-Windows path keeps one behaviour to
         // reason about rather than two that differ only under HiDPI.
         let backend = crate::window_env::caps().backend;
-        win.window()
-            .set_position(PhysicalPosition::new(area.x, area.y));
+        crate::screen::place(win.window(), (area.x, area.y), Some(self.scale_factor));
         if backend != crate::window_env::Backend::Windows && cfg!(not(target_os = "macos")) {
             win.window().set_fullscreen(true);
         }

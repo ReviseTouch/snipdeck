@@ -29,7 +29,6 @@ pub fn set_enabled(enabled: bool) -> anyhow::Result<()> {
 /// reinstalled elsewhere, the binary would otherwise stop starting at login
 /// without a word. It also carries an entry written by an older build up to
 /// the current form — one without `ARG` opened the window at every login.
-/// macOS: a no-op for now.
 pub fn refresh() {
     if let Err(e) = imp::refresh() {
         log::warn!("could not refresh the launch-at-login entry: {e}");
@@ -141,11 +140,40 @@ mod imp {
     }
 
     pub fn refresh() -> Result<()> {
+        if is_enabled() {
+            set_enabled(true)?;
+        }
         Ok(())
     }
 
     pub fn is_enabled() -> bool {
         plist_path().map(|p| p.exists()).unwrap_or(false)
+    }
+
+    /// The LaunchAgent that starts `exe` at login. The path is escaped: a
+    /// folder named "R&D" made the file invalid XML, which launchd passes over
+    /// without a word. `Aqua` keeps it to desktop logins; over SSH there is no
+    /// screen to put a window on.
+    fn plist(exe: &str) -> String {
+        let exe = exe
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>com.snipdeck.snipdeck</string>
+    <key>ProgramArguments</key>
+    <array><string>{exe}</string><string>{}</string></array>
+    <key>RunAtLoad</key><true/>
+    <key>LimitLoadToSessionType</key><string>Aqua</string>
+</dict>
+</plist>
+"#,
+            super::ARG
+        )
     }
 
     pub fn set_enabled(enabled: bool) -> Result<()> {
@@ -160,23 +188,48 @@ mod imp {
             std::fs::create_dir_all(parent)?;
         }
         let exe = std::env::current_exe()?;
-        let plist = format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>Label</key><string>com.snipdeck.snipdeck</string>
-    <key>ProgramArguments</key>
-    <array><string>{}</string><string>{}</string></array>
-    <key>RunAtLoad</key><true/>
-</dict>
-</plist>
-"#,
-            exe.display(),
-            super::ARG
-        );
-        std::fs::write(&path, plist)?;
-        Ok(())
+        let plist = plist(&exe.to_string_lossy());
+        // Left alone when it already says this: macOS tells the user "Snipdeck
+        // can run in the background" each time the file is written, and
+        // `refresh` comes through here at every start.
+        if std::fs::read_to_string(&path).is_ok_and(|current| current == plist) {
+            return Ok(());
+        }
+        crate::atomic_file::write_temp(&path, |f| {
+            use std::io::Write;
+            Ok(f.write_all(plist.as_bytes())?)
+        })?
+        .commit()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::plist;
+
+        #[test]
+        fn a_path_with_xml_characters_stays_one_valid_string() {
+            let text = plist("/Users/a/R&D <x>/snipdeck");
+            assert!(text.contains("<string>/Users/a/R&amp;D &lt;x&gt;/snipdeck</string>"));
+            assert!(text.contains("<string>--autostart</string>"));
+        }
+
+        /// What launchd itself would say to it.
+        #[test]
+        fn macos_accepts_the_file() {
+            use std::io::Write;
+            let mut lint = std::process::Command::new("plutil")
+                .args(["-lint", "-"])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .expect("plutil ships with macOS");
+            lint.stdin
+                .take()
+                .unwrap()
+                .write_all(plist("/Users/a/R&D <x>/snipdeck").as_bytes())
+                .unwrap();
+            assert!(lint.wait().unwrap().success());
+        }
     }
 }
 

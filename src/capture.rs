@@ -257,7 +257,10 @@ fn capture_monitor(
             match screencast_image(monitor_count)? {
                 Some(img) => img,
                 None => {
-                    log::info!("capture path: GDI (xcap)");
+                    log::info!(
+                        "capture path: {} (xcap)",
+                        if cfg!(target_os = "windows") { "GDI" } else { std::env::consts::OS }
+                    );
                     capture_image_robust(&m).context("capturing screen")?
                 }
             }

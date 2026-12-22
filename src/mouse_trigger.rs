@@ -57,7 +57,7 @@ static POINTER_HOOK_FAILED: AtomicBool = AtomicBool::new(false);
 /// when it succeeds, so this can only ever report a failure that has already
 /// happened. In practice that is immediate — it fails on the first attempt to
 /// open the device — and long before a user reaches a toolbar button.
-#[cfg_attr(target_os = "linux", allow(dead_code))] // hook-driven; Linux picks through the portal
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))] // nothing waits on the hook elsewhere
 pub fn pointer_hook_failed() -> bool {
     POINTER_HOOK_FAILED.load(Ordering::Relaxed)
 }

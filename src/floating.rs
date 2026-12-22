@@ -99,7 +99,7 @@ impl FloatingManager {
             .unwrap_or((snip.area.x - 3, snip.area.y - 3));
 
         // Sized with the scale of the monitor the snip opens on, where that
-        // can be asked (Windows), not the main window's: see
+        // can be asked (Windows, macOS), not the main window's: see
         // `screen::scale_at`.
         let centre = (
             pos.0 + (snip.area.w / 2) as i32,
@@ -186,8 +186,7 @@ impl FloatingManager {
         } else {
             log::info!("absolute_position=true; title stays the bare marker");
         }
-        win.window()
-            .set_position(PhysicalPosition::new(pos.0, pos.1));
+        crate::screen::place(win.window(), pos, Some(sf));
         crate::window_tamer::configure_floating_window(win.window(), settings.floating_in_taskbar);
 
         // Wire callbacks.
@@ -202,11 +201,19 @@ impl FloatingManager {
         // which also hands off to the window manager rather than fighting it.
         // Windows keeps the delta path: it works, and it is what the rest of the
         // Win32 floating-window behaviour is built around.
+        //
+        // One mover per drag. Where the hand-off succeeds the pointer deltas
+        // below are dropped until the next press. A system that goes on
+        // delivering them while it moves the window itself would have the two
+        // movers push the snip about the pointer between them.
+        let handed_over = Rc::new(std::cell::Cell::new(false));
         #[cfg(not(target_os = "windows"))]
         {
             let shared_drag = self.shared.clone();
             let weak_drag = win.as_weak();
+            let handed_over = handed_over.clone();
             win.on_drag_start(move || {
+                handed_over.set(false);
                 if !crate::window_env::caps().interactive_move {
                     return;
                 }
@@ -220,6 +227,7 @@ impl FloatingManager {
                     log::debug!("compositor refused the interactive move");
                     return;
                 }
+                handed_over.set(true);
                 // The compositor owns the drag from here; no motion events reach
                 // us, so mark the snip moved now rather than on the first delta.
                 // Not in crop mode: there the handles are the crop, and hiding
@@ -230,9 +238,30 @@ impl FloatingManager {
             });
         }
 
+        // Where the system moves the window, only the window's own events say
+        // where it went. Without them a moved snip was never written down, and
+        // opened again at the place it had been taken from.
+        #[cfg(not(target_os = "windows"))]
+        {
+            use i_slint_backend_winit::{winit::event::WindowEvent, EventResult, WinitWindowAccessor};
+            let shared = self.shared.clone();
+            let handed_over = handed_over.clone();
+            win.window().on_winit_window_event(move |window, event| {
+                if handed_over.get() && matches!(event, WindowEvent::Moved(_)) {
+                    let pos = window.position();
+                    shared.borrow_mut().pending_pos_writes.insert(snip_id, (pos.x, pos.y));
+                    crate::pump::wake();
+                }
+                EventResult::Propagate
+            });
+        }
+
         let shared = self.shared.clone();
         let weak = win.as_weak();
         win.on_drag_delta(move |dx, dy| {
+            if handed_over.get() {
+                return;
+            }
             crate::pump::wake();
             if let Some(c) = weak.upgrade() {
                 // The delta is in logical pixels, the window position in

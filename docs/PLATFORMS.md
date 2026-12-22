@@ -1,6 +1,6 @@
 # Platform layering
 
-How Snipdeck is meant to be split across Windows, Linux and (eventually) macOS,
+How Snipdeck is meant to be split across Windows, Linux and macOS,
 and why the split is where it is.
 
 ## The shape of the problem
@@ -193,14 +193,21 @@ alternative or an honest stub:
 | Feature | Windows | Linux | macOS |
 |---|---|---|---|
 | Capture | DXGI + GDI (`dxgi_capture`) | ScreenCast/PipeWire → xcap ¹ | xcap |
-| OCR (`ocr`) | `Windows.Media.Ocr` | `tesseract` if installed | stub |
-| Tray (`tray`) | `Shell_NotifyIconW` | `tray-icon` + appindicator | — |
-| Global shortcuts (`hotkeys`) | `global-hotkey` | portal, else `global-hotkey` | — |
+| OCR (`ocr`) | `Windows.Media.Ocr` | `tesseract` if installed | Vision, in a helper process ⁴ |
+| Tray (`tray`) | `Shell_NotifyIconW` | `tray-icon` + appindicator | `NSStatusItem` (`macos`) |
+| Global shortcuts (`hotkeys`) | `global-hotkey` | portal, else `global-hotkey` | `global-hotkey` |
 | Single instance | named mutex | `flock` | `flock` |
-| Sharing (`share`) | share sheet, MAPI | `xdg-open` | — |
+| Sharing (`share`) | share sheet, MAPI | `xdg-open` | `open`, Mail |
 | Window styling (`window_tamer`) | `WS_EX_TOOLWINDOW`, owner | no-op ³ | — |
 
 ³ Nothing to set: Wayland has no equivalent, and winit exposes none on X11.
+
+⁴ **Why macOS reads text in a process of its own.** macOS compiles Vision's
+models for the machine, which takes up to about a minute, and discards the
+result again after some hours. A process that had already used them then failed
+on every picture until it was restarted; a new process just has them compiled
+again. So each picture goes to `snipdeck --read-text` over a pipe, and one is
+read at startup so that the wait does not fall on the first snip.
 
 ¹ **Why capture does not go through xcap on Wayland.** xcap's Wayland path asks
 GNOME for a screenshot *into a file*: it encodes the whole screen as a PNG,

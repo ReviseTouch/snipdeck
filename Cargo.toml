@@ -150,6 +150,45 @@ core-foundation = "=0.10.0"
 # cover_screen), which winit has no call for. Already built for Slint's
 # winit backend and arboard.
 objc2 = "0.6"
+# The menu bar icon, the way back to a hidden window, the colour picker, the
+# text recogniser and the window under a snip (macos.rs, ocr.rs,
+# window_metadata.rs). The versions Slint, arboard and rfd already build;
+# default features off, since they would turn on all of AppKit.
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSData",
+    "NSDictionary",
+    "NSDistributedNotificationCenter",
+    "NSError",
+    "NSGeometry",
+    "NSLocale",
+    "NSNotification",
+    "NSString",
+    "NSValue",
+] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "block2",
+    "objc2-core-foundation",
+    "NSApplication",
+    "NSButton",
+    "NSCell",
+    "NSColor",
+    "NSColorSampler",
+    "NSColorSpace",
+    "NSControl",
+    "NSImage",
+    "NSMenu",
+    "NSMenuItem",
+    "NSResponder",
+    "NSStatusBar",
+    "NSStatusBarButton",
+    "NSStatusItem",
+    "NSView",
+    "NSWindow",
+] }
+block2 = "0.6"
 
 # Linux-only tray. Windows builds its tray natively on Shell_NotifyIconW (see
 # tray.rs) and pulls none of this in. tray-icon needs GTK initialised and a

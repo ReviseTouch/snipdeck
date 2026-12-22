@@ -675,6 +675,9 @@ msgstr ""
 msgid "Share via the Windows share sheet"
 msgstr ""
 
+msgid "Snipdeck needs the Screen Recording permission. Allow it in System Settings, under Privacy & Security, then start Snipdeck again."
+msgstr ""
+
 msgid "Snipping needs pointer access this session does not grant."
 msgstr ""
 

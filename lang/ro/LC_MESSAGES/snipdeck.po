@@ -684,3 +684,6 @@ msgstr "Limita de încărcări Imgur a fost atinsă (HTTP 429). Încercați din 
 
 msgid "The gallery could not be read. Your snips are still on disk — restart Snipdeck."
 msgstr "Galeria nu a putut fi citită. Capturile tale sunt încă pe disc — repornește Snipdeck."
+
+msgid "Snipdeck needs the Screen Recording permission. Allow it in System Settings, under Privacy & Security, then start Snipdeck again."
+msgstr "Snipdeck are nevoie de permisiunea de înregistrare a ecranului. Acord-o în Configurări sistem, la Intimitate și securitate, apoi pornește din nou Snipdeck."
